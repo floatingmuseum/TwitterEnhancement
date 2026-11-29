@@ -3,6 +3,7 @@ import { findXNoteSurfaceTargets } from '../../src/platform/x/dom-adapter';
 import { EXTERNAL_VIDEO_DATA_EVENT } from '../../src/platform/x/external-video-data-bridge';
 import { createXExternalVideoManager } from '../../src/platform/x/external-video-manager';
 import { createXImageDownloadManager } from '../../src/platform/x/image-download-manager';
+import { createXImageRotationManager } from '../../src/platform/x/image-rotation-manager';
 import { hasNewTimelinePosts } from '../../src/platform/x/virtual-timeline';
 import { createTimelineRowHeights } from '../../src/platform/x/timeline-row-heights';
 import { createTimelineVideoScrollManager } from '../../src/platform/x/timeline-video-scroll';
@@ -42,6 +43,7 @@ export default defineContentScript({
       mountXMediaNavigationUi,
     );
     const imageDownloadManager = createXImageDownloadManager(mountXImageDownloadUi);
+    const imageRotationManager = createXImageRotationManager();
     const videoDurationManager = createXVideoDurationManager();
     const externalVideoManager = createXExternalVideoManager(mountXExternalVideoUi);
     const videoDownloadManager = createXVideoDownloadManager(
@@ -78,6 +80,7 @@ export default defineContentScript({
       videoDownloadManager.sync();
       videoDurationManager.sync();
       imageDownloadManager.sync();
+      imageRotationManager.sync();
       externalVideoManager.sync();
       if (!viewingVideo) rowHeights.sync();
     };
@@ -108,6 +111,14 @@ export default defineContentScript({
     ctx.addEventListener(window, 'wxt:locationchange', scheduleScan);
     ctx.addEventListener(window, 'pageshow', scheduleScan);
     ctx.addEventListener(window, 'resize', scheduleScan);
+    // A carousel can finish sliding without replacing its preloaded images.
+    for (const type of ['scrollend', 'transitionend'] as const) {
+      ctx.addEventListener(document, type, (event) => {
+        if (event.target instanceof Element && event.target.querySelector('.te-photo-rotation')) {
+          imageRotationManager.sync();
+        }
+      }, { capture: true });
+    }
     ctx.addEventListener(document, EXTERNAL_VIDEO_DATA_EVENT, scheduleScan);
     for (const type of ['loadedmetadata', 'durationchange', 'play', 'pause', 'emptied'] as const) {
       ctx.addEventListener(document, type, (event) => {
@@ -122,7 +133,7 @@ export default defineContentScript({
           scheduleScan();
         }
       },
-      true,
+      { capture: true },
     );
 
     const cleanup = () => {
@@ -140,6 +151,7 @@ export default defineContentScript({
       videoDownloadManager.destroy();
       videoDurationManager.destroy();
       imageDownloadManager.destroy();
+      imageRotationManager.destroy();
       externalVideoManager.destroy();
     };
 

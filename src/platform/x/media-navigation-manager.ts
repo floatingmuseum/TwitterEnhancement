@@ -4,6 +4,7 @@ import {
   type XMediaEntry,
   type XMediaRoute,
 } from '../../features/media-navigation/media-navigation';
+import { mostVisibleMedia } from './media-viewer';
 
 export type XMediaNavigationDirection = 'newer' | 'older';
 export type XMediaNavigationResult = 'navigated' | 'unavailable';
@@ -112,31 +113,7 @@ function findVisibleMediaAnchor(dialog: HTMLElement): HTMLElement | null {
     dialog.querySelectorAll<HTMLElement>('[data-testid="swipe-to-dismiss"]'),
   ).filter(containsDisplayedMedia);
 
-  if (candidates.length === 1) {
-    return candidates[0] ?? null;
-  }
-
-  let visibleCandidate: HTMLElement | null = null;
-  let largestVisibleArea = 0;
-
-  for (const candidate of candidates) {
-    const rect = candidate.getBoundingClientRect();
-    const visibleWidth = Math.max(
-      0,
-      Math.min(rect.right, window.innerWidth) - Math.max(rect.left, 0),
-    );
-    const visibleHeight = Math.max(
-      0,
-      Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0),
-    );
-    const visibleArea = visibleWidth * visibleHeight;
-    if (visibleArea > largestVisibleArea) {
-      largestVisibleArea = visibleArea;
-      visibleCandidate = candidate;
-    }
-  }
-
-  return visibleCandidate;
+  return mostVisibleMedia(candidates);
 }
 
 function scrollMediaTimeline(direction: XMediaNavigationDirection) {
