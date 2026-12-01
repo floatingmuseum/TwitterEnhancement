@@ -317,6 +317,53 @@ it.each(['1.8 / 1', '1 / 1'])('caps the entire %s GIF frame before and during pl
   }
 });
 
+it('caps the focused GIF through a display-contents wrapper without narrowing the following quote', async () => {
+  const main = document.querySelector('main')!;
+  main.querySelector('section')!.innerHTML = `
+    <style>.contents { display: contents }</style>
+    <div class="max-w-[var(--x-timeline-max-width,600px)]"><ul><li data-index="0"><div><article>
+      <div id="attachment" style="aspect-ratio:1"><div class="contents">
+        <div id="inner" style="aspect-ratio:1 / 1"><div>
+          <img src="https://pbs.twimg.com/tweet_video_thumb/poster.jpg"><button>GIF</button>
+        </div></div>
+      </div></div>
+      <div data-slot="embedded-tweet-frame" role="link" data-href="/Bob/status/202"><article>Quote</article></div>
+    </article></div></li></ul></div>`;
+  const frame = main.querySelector<HTMLElement>('#attachment')!;
+  const inner = main.querySelector<HTMLElement>('#inner')!;
+  const quote = main.querySelector<HTMLElement>('[data-slot="embedded-tweet-frame"]')!;
+  vi.spyOn(main, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 800));
+  for (const element of [frame, inner]) {
+    vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 566, 566));
+  }
+  const repository = new LocalInterfaceLayoutPreferenceRepository(new FakeExtensionLocalStorage());
+  const manager = createXInterfaceLayoutManager(repository);
+  try {
+    await repository.setPreference('rightSidebarVisible', false);
+    expect(frame.style.maxWidth).toBe('min(100%, 566px)');
+    inner.querySelector('img')!.replaceWith(document.createElement('video'));
+    manager.sync();
+    expect(frame.style.maxWidth).toBe('min(100%, 566px)');
+    expect(inner.style.maxWidth).toBe('');
+    expect(quote.style.maxWidth).toBe('');
+
+    const wrapper = inner.parentElement!;
+    wrapper.style.display = 'block';
+    manager.sync();
+    expect(frame.style.maxWidth).toBe('');
+    expect(inner.style.maxWidth).toBe('min(100%, 566px)');
+
+    // A wrapper that also owns the quoted post is no longer just the GIF.
+    wrapper.style.removeProperty('display');
+    inner.after(quote);
+    manager.sync();
+    expect(frame.style.maxWidth).toBe('');
+    expect(inner.style.maxWidth).toBe('min(100%, 566px)');
+  } finally {
+    manager.destroy();
+  }
+});
+
 it('caps the native height of a semantic carousel while letting the strip and slides use the available space', async () => {
   const main = document.querySelector('main')!;
   const post = main.querySelector('article')!;
