@@ -182,21 +182,37 @@ export function extractHandleFromElement(element: Element): string | null {
   return match?.[1] ? safeNormalizeHandle(match[1]) : null;
 }
 
-function findProfileTarget(root: ParentNode, url: URL): XNoteSurfaceTarget | null {
+export function findProfileTarget(root: ParentNode, url: URL): XNoteSurfaceTarget | null {
   const expectedHandle = routeHandle(url);
   if (!expectedHandle) {
     return null;
   }
 
   const primaryColumn = root.querySelector<HTMLElement>('[data-testid="primaryColumn"]');
-  const scope = primaryColumn ?? root.querySelector<HTMLElement>('main[role="main"]');
+  const scope = primaryColumn ?? root.querySelector<HTMLElement>('main');
   if (!scope) {
     return null;
   }
 
+  const outsideProfile = 'article, aside, nav, dialog, [role="dialog"], [data-testid="HoverCard"], [data-base-ui-portal], [hidden], [aria-hidden="true"]';
   const userName = Array.from(scope.querySelectorAll<HTMLElement>('[data-testid="UserName"]'))
-    .find((candidate) => !candidate.closest('article, [data-testid="HoverCard"]'));
+    .find(candidate => !candidate.closest(outsideProfile));
   if (!userName) {
+    // X places the display name and handle in adjacent rows above the profile bio.
+    for (const heading of scope.querySelectorAll('h1')) {
+      if (heading.closest(outsideProfile)) continue;
+      const nameRow = heading.parentElement;
+      const handleRow = nameRow?.nextElementSibling;
+      const anchor = nameRow?.parentElement;
+      if (!anchor || !handleRow || handleFromExactText(handleRow.firstElementChild ?? handleRow) !== expectedHandle) continue;
+      let displayName: string | null = null;
+      try {
+        displayName = normalizeDisplayName(identityText(heading));
+      } catch {
+        // A missing or malformed display name does not invalidate the verified handle.
+      }
+      return { anchor, handle: expectedHandle, displayName, surface: 'profile' };
+    }
     return null;
   }
 

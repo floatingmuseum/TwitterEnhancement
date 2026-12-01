@@ -7,7 +7,8 @@ import {
   type ListRepostPreferences,
 } from '../../features/list-reposts/list-repost-preference';
 import { isPromotedTweetArticle } from './promoted-tweet';
-import { findVirtualTimelineList, getXListId } from './virtual-timeline';
+import { findProfileTarget } from './dom-adapter';
+import { findSectionTimelineLists, findVirtualTimelineList, getXListId, timelineFeedId } from './virtual-timeline';
 import { frameIdentity, POST_FRAME_SELECTOR } from './post-frame';
 import { isDarkXPage } from './theme';
 
@@ -108,7 +109,6 @@ function findXListHeaderControlAnchor(
 
 interface XRepostTimelineRoute {
   key: string;
-  profileHandle?: string;
   surface: XRepostTimelineSurface;
 }
 
@@ -127,29 +127,11 @@ function getXRepostTimelineRoute(url: URL): XRepostTimelineRoute | null {
   if (profileHandle && PROFILE_HANDLE_PATTERN.test(profileHandle)) {
     return {
       key: `profile:${profileHandle.toLowerCase()}`,
-      profileHandle,
       surface: 'profile',
     };
   }
 
   return null;
-}
-
-function profileIdentityMatches(
-  primaryColumn: HTMLElement,
-  expectedHandle: string,
-): boolean {
-  const userName = primaryColumn.querySelector<HTMLElement>(
-    '[data-testid="UserName"]',
-  );
-  if (!userName || userName.closest('[data-testid="HoverCard"]')) {
-    return false;
-  }
-
-  const normalizedHandle = `@${expectedHandle.toLowerCase()}`;
-  return Array.from(userName.querySelectorAll<HTMLElement>('a, div, span')).some(
-    (element) => element.textContent?.trim().toLowerCase() === normalizedHandle,
-  );
 }
 
 export function findXRepostTimelineTarget(
@@ -161,30 +143,31 @@ export function findXRepostTimelineTarget(
     return null;
   }
 
-  if (route.surface === 'home' || route.surface === 'list') {
-    const timeline = findVirtualTimelineList(root, url);
-    if (timeline) {
-      const feed = timeline.parentElement;
-      const listAnchor = feed?.matches('[id^="urt:"]') ? feed : timeline;
-      return {
-        controlAnchor: route.surface === 'home' ? timeline.closest('section[aria-labelledby]') : listAnchor,
-        controlPlacement: 'before',
-        timeline,
-        routeKey: route.key,
-        surface: route.surface,
-      };
-    }
+  let virtualList: HTMLElement | null;
+  if (route.surface === 'profile') {
+    const profile = findProfileTarget(root, url);
+    if (!profile) return null;
+    const main = profile.anchor.closest('main, [data-testid="primaryColumn"]');
+    virtualList = main
+      ? findSectionTimelineLists(main).find(list => list.closest('section[aria-labelledby]')) ?? null
+      : null;
+  } else {
+    virtualList = findVirtualTimelineList(root, url);
+  }
+  if (virtualList) {
+    const feed = virtualList.parentElement;
+    const listAnchor = feed?.matches('[id^="urt:"]') ? feed : virtualList;
+    return {
+      controlAnchor: route.surface === 'list' ? listAnchor : virtualList.closest('section[aria-labelledby]'),
+      controlPlacement: 'before',
+      timeline: virtualList,
+      routeKey: route.key,
+      surface: route.surface,
+    };
   }
 
   const primaryColumn = root.querySelector<HTMLElement>('[data-testid="primaryColumn"]');
   if (!primaryColumn) {
-    return null;
-  }
-
-  if (
-    route.surface === 'profile' &&
-    (!route.profileHandle || !profileIdentityMatches(primaryColumn, route.profileHandle))
-  ) {
     return null;
   }
 
@@ -496,6 +479,7 @@ export function createXRepostTimelineManager(
 ): XRepostTimelineManager {
   const visibility = new TimelineArticleVisibilityController();
   let currentTimeline: HTMLElement | null = null;
+  let currentFeedId: string | undefined;
   let currentRouteKey: string | null = null;
   let mounted: MountedXRepostTimelineControl | null = null;
   let preferences: ListRepostPreferences = {
@@ -557,8 +541,9 @@ export function createXRepostTimelineManager(
 
     const target = findXRepostTimelineTarget(root, url);
     if (target) {
+      const feedId = target.surface === 'home' ? timelineFeedId(target.timeline) : undefined;
       const timelineChanged =
-        currentTimeline !== null && currentTimeline !== target.timeline;
+        currentTimeline !== null && (currentTimeline !== target.timeline || currentFeedId !== feedId);
       if (timelineChanged) {
         mounted?.destroy();
         mounted = null;
@@ -577,6 +562,7 @@ export function createXRepostTimelineManager(
       }
 
       currentTimeline = target.timeline;
+      currentFeedId = feedId;
       visibility.sync(target.timeline, preferences);
       return;
     }

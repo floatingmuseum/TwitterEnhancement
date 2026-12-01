@@ -1,7 +1,7 @@
 import { parseXMediaRoute } from '../../features/media-navigation/media-navigation';
 import { frameIdentity, POST_FRAME_SELECTOR } from './post-frame';
 import { saveVideoReturn, takeVideoReturn, type TimelineVideoPosition } from './timeline-video-history';
-import { findVirtualTimelineList } from './virtual-timeline';
+import { findVirtualTimelineList, timelineFeedId } from './virtual-timeline';
 
 const ROW = 'li[data-index], [data-testid="cellInnerDiv"]';
 const PLAYER = 'video, [data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid="playButton"], [data-icon="icon-player-play"]';
@@ -98,7 +98,7 @@ export function createTimelineVideoScrollManager() {
     origin = {
       row, list: row.parentElement, id: postId(row), path: location.pathname + location.search,
       port, scroll: port?.scrollTop ?? window.scrollY, top: row.getBoundingClientRect().top,
-      feedId: row.closest('[id^="urt:"]')?.id, nested: Boolean(port), wasLocked: documentScrollLocked(),
+      feedId: timelineFeedId(row.parentElement), nested: Boolean(port), wasLocked: documentScrollLocked(),
     };
     lockObserver.observe(document.body, { attributes: true, attributeFilter: ['class', 'style'] });
     lockObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
@@ -126,11 +126,9 @@ export function createTimelineVideoScrollManager() {
   }
 
   function findSourceList(saved: VideoOrigin) {
-    if (saved.list?.isConnected) return saved.list;
-    const list = findVirtualTimelineList(document, location) ??
+    const list = saved.list?.isConnected ? saved.list : findVirtualTimelineList(document, location) ??
       document.querySelector('main [data-testid="cellInnerDiv"], [data-testid="primaryColumn"] [data-testid="cellInnerDiv"]')?.parentElement;
-    const feedId = list?.closest('[id^="urt:"]')?.id;
-    return saved.feedId && feedId && saved.feedId !== feedId ? null : list ?? null;
+    return saved.feedId && timelineFeedId(list) !== saved.feedId ? null : list ?? null;
   }
 
   function restore(saved: VideoOrigin): boolean {

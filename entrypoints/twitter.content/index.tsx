@@ -104,7 +104,7 @@ export default defineContentScript({
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['href', 'src', 'srcset', 'poster', 'title', 'data-href', 'data-open', 'open', 'hidden', 'aria-hidden', 'data-expanded-url', 'data-theme'],
+      attributeFilter: ['href', 'src', 'srcset', 'poster', 'title', 'data-href', 'data-open', 'open', 'hidden', 'aria-hidden', 'aria-selected', 'data-expanded-url', 'data-theme'],
       characterData: true,
     });
 

@@ -46,6 +46,7 @@ afterEach(() => {
 
 it.each([
   ['/home', 'urt:home:following:latest'],
+  ['/home', ''],
   ['/i/lists/196831803', 'urt:list:196831803'],
   ['/alice/lists/42', 'unlabelled-feed'],
 ])('sizes media and filters returning rows before the virtual list measures the frame on %s', async (path, feedId) => {
@@ -68,7 +69,7 @@ it.each([
   const originalUrl = location.href;
   history.replaceState(null, '', path);
   document.body.innerHTML = `<div style="display:grid"><main><section aria-labelledby="following">
-    <div id="${feedId}"><ul><li data-index="8"><article>Visible post</article></li></ul></div>
+    <div ${feedId ? `id="${feedId}"` : 'class="max-w-[var(--x-timeline-max-width,600px)]"'}><ul><li data-index="8"><article>Visible post</article></li></ul></div>
     </section></main><aside></aside></div>`;
   const list = document.querySelector('ul')!;
   vi.spyOn(document.querySelector('main')!, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 800));

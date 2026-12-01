@@ -109,6 +109,30 @@ it('finds the author preview in an open portal and skips unrelated popups', () =
     .toMatchObject([{ handle: 'alice', displayName: 'Alice' }]);
 });
 
+it('collapses a temporarily expanded repost when another home tab reuses the anonymous list', async () => {
+  const list = document.querySelector('main ul')!;
+  list.parentElement!.removeAttribute('id');
+  document.querySelector('main')!.insertAdjacentHTML('afterbegin', `<div role="tablist">
+    <button role="tab" data-pinned-timeline="following" aria-selected="true">正在关注</button>
+    <button role="tab" aria-selected="false">NBA</button></div>`);
+  const repository = new LocalListRepostPreferenceRepository(new FakeExtensionLocalStorage());
+  const manager = createXRepostTimelineManager(() => null, repository);
+  try {
+    await repository.setHiddenRepostDisplayMode('social-context');
+    manager.sync(document, home);
+    const frame = document.querySelector<HTMLElement>('#repost')!;
+    frame.previousElementSibling!.shadowRoot!.querySelector('button')!.click();
+    expect(frame.style.display).toBe('grid');
+    const tabs = document.querySelectorAll('[role=tab]');
+    tabs[0]!.setAttribute('aria-selected', 'false');
+    tabs[1]!.setAttribute('aria-selected', 'true');
+    manager.sync(document, home);
+    expect(frame.style.display).toBe('none');
+  } finally {
+    manager.destroy();
+  }
+});
+
 it('recognizes a standalone ad label in the semantic header, ignoring usernames, hashtags and body labels', () => {
   const article = document.querySelector('article')!;
   article.innerHTML = `<div>${authorRow('Ad', 101)}<div id="tools"><button data-slot="xds-menu-trigger">更多</button></div></div>
@@ -118,7 +142,8 @@ it('recognizes a standalone ad label in the semantic header, ignoring usernames,
   expect(isPromotedTweetArticle(article)).toBe(true);
 });
 
-it('measures a fully filtered ad separately from the preceding collapsed repost', async () => {
+it.each([true, false])('keeps ad and repost filtering independent with a feed ID present: %s', async (hasId) => {
+  if (!hasId) document.querySelector('main ul')!.parentElement!.removeAttribute('id');
   const repository = new LocalListRepostPreferenceRepository(new FakeExtensionLocalStorage());
   const manager = createXRepostTimelineManager(() => null, repository);
   await repository.setHiddenRepostDisplayMode('social-context');
@@ -480,6 +505,50 @@ it('widens the replacement timeline on navigation between bookmarks, likes, prof
   } finally {
     manager.destroy();
   }
+});
+
+it('widens the active anonymous feed without resizing a quoted list, sidebar or hidden feed', async () => {
+  const section = document.querySelector('main section')!;
+  const wrapper = section.querySelector<HTMLElement>('ul')!.parentElement!;
+  wrapper.removeAttribute('id');
+  wrapper.style.setProperty('max-width', '600px', 'important');
+  const decoy = '<section aria-labelledby="other"><div class="max-w-[var(--x-timeline-max-width,600px)]"><ul></ul></div></section>';
+  section.insertAdjacentHTML('beforebegin', `<aside>${decoy}</aside><div aria-hidden="true">${decoy}</div>`);
+  section.querySelector('article')!.insertAdjacentHTML('beforeend', decoy);
+  expect(findXRepostTimelineTarget(document, home)?.timeline).toBe(wrapper.firstElementChild);
+  const repository = new LocalInterfaceLayoutPreferenceRepository(new FakeExtensionLocalStorage());
+  const layout = createXInterfaceLayoutManager(repository);
+  try {
+    await repository.setPreference('rightSidebarVisible', false);
+    expect(wrapper.style.maxWidth).toBe('none');
+    expect(document.querySelectorAll('[data-twitter-enhancement-layout="right-timeline-content"]')).toHaveLength(1);
+    await repository.setPreference('rightSidebarVisible', true);
+    expect(wrapper.style.maxWidth).toBe('600px');
+    expect(wrapper.style.getPropertyPriority('max-width')).toBe('important');
+  } finally {
+    layout.destroy();
+  }
+});
+
+it('binds profile controls to the matching header and limits filtering to the posts route', () => {
+  const section = document.querySelector('main section')!;
+  const list = section.querySelector('ul')!;
+  list.parentElement!.removeAttribute('id');
+  const header = '<div id="identity"><span><h1>Alice <img alt="🌙"></h1></span><span><span>@Alice</span></span></div>';
+  section.querySelector('article')!.insertAdjacentHTML('afterbegin', header.replace('id="identity"', ''));
+  const profile = new URL('https://x.com/Alice');
+  const profileNote = (url: URL) => findXNoteSurfaceTargets(document, url).find(t => t.surface === 'profile');
+  expect(profileNote(profile)).toBeUndefined();
+  expect(findXRepostTimelineTarget(document, profile)).toBeNull();
+  section.insertAdjacentHTML('beforebegin', header);
+  expect(profileNote(profile)).toMatchObject({ anchor: document.querySelector('#identity'), handle: 'alice', displayName: 'Alice 🌙' });
+  expect(findXRepostTimelineTarget(document, profile)).toMatchObject({ timeline: list, controlAnchor: section, surface: 'profile' });
+  const replies = new URL('https://x.com/Alice/with_replies');
+  expect(profileNote(replies)?.handle).toBe('alice');
+  for (const url of [replies, new URL('https://x.com/Bob'), new URL('https://x.com/explore')]) {
+    expect(findXRepostTimelineTarget(document, url)).toBeNull();
+  }
+  expect(profileNote(new URL('https://x.com/Bob'))).toBeUndefined();
 });
 
 it('limits the focused post video without narrowing its author, text or metadata', async () => {

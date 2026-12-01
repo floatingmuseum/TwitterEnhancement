@@ -67,7 +67,9 @@ it.each([
 ])('returns from a loading viewer to a rebuilt feed after clicking %s', preview => {
   vi.useFakeTimers();
   history.replaceState(null, '', '/home');
-  const feed = (rows: string) => `<main><section aria-labelledby="following"><div id="urt:home:following"><ul>${rows}</ul></div></section></main>`;
+  const feed = (rows: string) => `<main><div role="tablist">
+    <button role="tab" data-pinned-timeline="following" aria-selected="true">Following</button></div>
+    <section aria-labelledby="following"><div class="max-w-[var(--x-timeline-max-width,600px)]"><ul>${rows}</ul></div></section></main>`;
   const post = `<li data-index="38"><div role="link" data-href="/Ballislife/status/42"><article>${preview}</article></div></li>`;
   const first = '<li data-index="0"><article>First post</article></li>';
   document.body.innerHTML = feed(post);
@@ -96,8 +98,13 @@ it.each([
     manager.sync();
     vi.advanceTimersByTime(1800);
     grow(14000);
-    manager.sync();
     const port = document.querySelector('main')!;
+    const tab = port.querySelector('[role=tab]')!;
+    tab.setAttribute('data-pinned-timeline', 'for-you');
+    manager.sync();
+    expect(port.scrollTop).toBe(0);
+    tab.setAttribute('data-pinned-timeline', 'following');
+    manager.sync();
     expect(port.scrollTop).toBe(6400);
     document.querySelector('ul')!.insertAdjacentHTML('beforeend', post);
     vi.spyOn(document.querySelector('li:last-child')!, 'getBoundingClientRect').mockImplementation(

@@ -1,7 +1,7 @@
 import { POST_FRAME_SELECTOR } from './post-frame';
 
-const HOME_TIMELINE_LIST = 'main section[aria-labelledby] [id^="urt:home:"] > ul';
-const OUTSIDE_FEED = 'article, aside, nav, [role="dialog"], [hidden], [aria-hidden="true"]';
+export const TIMELINE_WRAPPER = ':is([id^="urt:"], [class*="--x-timeline-max-width"])';
+const OUTSIDE_FEED = 'article, li, aside, nav, dialog, [role="dialog"], [inert], [hidden], [aria-hidden="true"]';
 const LIST_ROUTE_PATTERNS = [
   /^\/i\/lists\/(\d+)\/?$/,
   /^\/[a-z0-9_]+\/lists\/(\d+)\/?$/i,
@@ -16,17 +16,42 @@ export function getXListId(url: Pick<URL, 'pathname'>): string | null {
   return null;
 }
 
+export function findSectionTimelineLists(root: ParentNode): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>('section ul')).filter(list => {
+    if (list.closest(OUTSIDE_FEED)) return false;
+    // Both wrapper variants identify an empty list while X recycles its rows.
+    if (list.parentElement?.matches(TIMELINE_WRAPPER)) return true;
+    return list.closest('section[aria-labelledby]') !== null &&
+      list.querySelector(`:scope > li[data-index] > ${POST_FRAME_SELECTOR} > article`) !== null;
+  });
+}
+
 export function findVirtualTimelineList(root: ParentNode, url: Pick<URL, 'pathname'>): HTMLElement | null {
   function visibleList(selector: string) {
     return Array.from(root.querySelectorAll<HTMLElement>(selector)).find(list => !list.closest(OUTSIDE_FEED));
   }
-  if (/^\/home\/?$/i.test(url.pathname)) return visibleList(HOME_TIMELINE_LIST) ?? null;
+  const isHome = /^\/home\/?$/i.test(url.pathname);
   const id = getXListId(url);
-  if (!id) return null;
-  // The identified list stays mounted even when the virtualizer removes its last row.
-  return visibleList(`main [id="urt:list:${id}"] > ul`)
-    ?? visibleList('main ul:has(> li[data-index] article)')
-    ?? null;
+  if (!isHome && !id) return null;
+  const named = isHome
+    ? 'main section[aria-labelledby] [id^="urt:home:"] > ul'
+    : `main [id="urt:list:${id}"] > ul`;
+  const sectionList = visibleList(named) ?? findSectionTimelineLists(root).find(list =>
+    list.closest('main section[aria-labelledby]') && !list.parentElement?.id.startsWith('urt:'),
+  );
+  if (sectionList || isHome) return sectionList ?? null;
+  return visibleList('main ul:has(> li[data-index] article)') ?? null;
+}
+
+// Home tabs share /home, including pinned lists. Keep state tied to the
+// selected feed when the host reuses its anonymous UL or rebuilds it on Back.
+export function timelineFeedId(list: Element | null | undefined): string | undefined {
+  const id = list?.closest('[id^="urt:"]')?.id;
+  if (!list || id) return id;
+  const tabList = list.closest('main')?.querySelector('[data-pinned-timeline]')?.closest('[role="tablist"]');
+  const selected = tabList?.querySelector('[role="tab"][aria-selected="true"]');
+  const tab = selected?.getAttribute('data-pinned-timeline') || selected?.textContent?.trim();
+  return tab ? `home-tab:${tab}` : undefined;
 }
 
 export function hasNewTimelinePosts(records: MutationRecord[]): boolean {

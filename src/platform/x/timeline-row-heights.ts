@@ -1,4 +1,4 @@
-import { findVirtualTimelineList } from './virtual-timeline';
+import { findVirtualTimelineList, timelineFeedId } from './virtual-timeline';
 import { frameIdentity, POST_FRAME_SELECTOR } from './post-frame';
 
 const FEED = 'data-te-measured-feed';
@@ -20,6 +20,7 @@ export function createTimelineRowHeights() {
   const observed = new Map<Element, ObservedPost>();
   let list: HTMLElement | null = null;
   let pathname: string | undefined;
+  let feedId: string | undefined;
   let width: number | undefined;
 
   const observer = new ResizeObserver(entries => {
@@ -62,14 +63,17 @@ export function createTimelineRowHeights() {
     list?.removeAttribute(FEED);
     list = null;
     pathname = undefined;
+    feedId = undefined;
     width = undefined;
   }
 
   function sync() {
     const next = findVirtualTimelineList(document, location);
-    if (next !== list || pathname !== location.pathname) {
+    const nextFeedId = timelineFeedId(next);
+    if (next !== list || pathname !== location.pathname || feedId !== nextFeedId) {
       reset();
       pathname = location.pathname;
+      feedId = nextFeedId;
       list = next;
       if (list) {
         list.setAttribute(FEED, '');
