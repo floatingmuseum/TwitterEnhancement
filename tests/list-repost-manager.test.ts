@@ -272,6 +272,81 @@ describe('X repost timeline manager', () => {
     expect(findXRepostTimelineTarget(document, new URL('https://x.com/explore'))).toBeNull();
   });
 
+  it('filters both conversation ad formats while retaining the focused post and ordinary replies', async () => {
+    const url = new URL('https://x.com/_author/status/101');
+    const destination = 'https://ads.x.com/leadform/example?twclid=sample';
+    const header = (name: string, label = '') => `<div><div><div data-anchor-to-hovered-child>
+      <a href="/${name}">@${name}</a></div></div><div>${label}<button data-slot="xds-menu-trigger">更多</button></div></div>`;
+    const frame = (id: string, body: string) => `<div role="link" data-href="/reply/status/${id}" style="display:grid!important">
+      <article>${body}</article><div></div></div>`;
+    const card = frame('202', header('sponsor') + `<div><a target="_blank" href="${destination}"><div style="aspect-ratio:1"></div></a>
+      <a target="_blank" href="${destination}">来自 x.com 的广告</a></div>`);
+    const label = frame('303', header('other', '<a href="/other">广告</a>'));
+    const reply = frame('404', '<div data-testid="socialContext">Alice 已转帖</div><div data-testid="tweetText">广告</div>');
+    document.body.innerHTML = `<main><section aria-labelledby="conversation"><h2 id="conversation">对话</h2>
+      <div class="max-w-[var(--x-timeline-max-width,600px)]"><ul>
+        <li data-index="0"><div><article id="focus"><span data-testid="promotedIndicator">广告</span>
+          <a href="/_author/status/101"><time>今天</time></a></article></div></li>
+        <li data-index="12"><div>${card}</div></li>
+        <li data-index="22"><div>${label}${reply}</div></li>
+      </ul></div></section></main>`;
+    const rowStyles = document.createElement('style');
+    rowStyles.textContent = readFileSync('public/hidden-timeline-rows.css', 'utf8');
+    document.head.append(rowStyles);
+    const repository = new FakeListRepostPreferenceRepository(false, 'divider');
+    const mount = vi.fn();
+    const manager = createXRepostTimelineManager(mount, repository);
+    const [cardFrame, labelFrame, replyFrame] = document.querySelectorAll<HTMLElement>('[data-href]');
+    try {
+      manager.sync(document, url);
+      expect(cardFrame).toHaveAttribute('data-te-fully-hidden');
+      expect(labelFrame).toHaveAttribute('data-te-fully-hidden');
+      expect(getComputedStyle(cardFrame!.closest('li')!).minHeight).toBe('1px');
+      expect(getComputedStyle(replyFrame!.closest('li')!).minHeight).not.toBe('1px');
+      expect(replyFrame!.style.display).toBe('grid');
+      expect(document.querySelector('#focus')!.parentElement!.style.display).toBe('');
+      expect(document.querySelector('[data-twitter-enhancement-repost-placeholder]')).toBeNull();
+      expect(mount).not.toHaveBeenCalled();
+
+      await repository.setHideAds(false);
+      expect(cardFrame!.style.display).toBe('grid');
+      expect(labelFrame!.style.getPropertyPriority('display')).toBe('important');
+      await repository.setHideAds(true);
+      expect(cardFrame).toHaveAttribute('data-te-fully-hidden');
+      labelFrame!.querySelector('article')!.textContent = '普通回复';
+      manager.sync(document, url);
+      expect(labelFrame!.style.display).toBe('grid');
+      manager.sync(document, new URL('https://x.com/reply/status/202'));
+      expect(cardFrame!.style.display).toBe('grid');
+    } finally {
+      manager.destroy();
+      rowStyles.remove();
+    }
+  });
+
+  it('filters newly loaded legacy conversation ads and restores their styles on route exit', async () => {
+    document.body.innerHTML = `<main><div data-testid="primaryColumn"><section aria-labelledby="thread">
+      <h2 id="thread">Conversation</h2><div class="timeline"></div></section></div></main>`;
+    const focus = appendPromotedTweet('focus', '101');
+    const url = new URL('https://x.com/i/web/status/101');
+    const mount = vi.fn();
+    const manager = createXRepostTimelineManager(mount, new FakeListRepostPreferenceRepository());
+    try {
+      await Promise.resolve();
+      manager.sync(document, url);
+      const lateAd = appendPromotedTweet('late', '909');
+      manager.sync(document, url);
+      expect(focus.style.display).toBe('flex');
+      expect(lateAd.style.display).toBe('none');
+      expect(mount).not.toHaveBeenCalled();
+      manager.sync(document, new URL('https://x.com/advertiser/status/101/photo/1'));
+      expect(lateAd.style.display).toBe('flex');
+      expect(lateAd.style.getPropertyPriority('display')).toBe('important');
+    } finally {
+      manager.destroy();
+    }
+  });
+
   it('recognizes home feeds and only the main posts tab on profile pages', () => {
     renderHomePage();
     expect(

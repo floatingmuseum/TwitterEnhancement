@@ -234,7 +234,7 @@ function AdFilterSettings({ repository }: ListRepostSettingsProps) {
       <label className="module-option">
         <span className="module-option__copy">
           <strong>隐藏广告</strong>
-          <span>应用于首页、列表和个人主页帖子时间线。</span>
+          <span>应用于首页、列表、个人主页帖子和推文详情页的评论区。</span>
         </span>
         <span className="module-switch">
           <input

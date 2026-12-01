@@ -16,6 +16,21 @@ export function getXListId(url: Pick<URL, 'pathname'>): string | null {
   return null;
 }
 
+export function getConversationTweetId(url: Pick<URL, 'pathname'>): string | undefined {
+  return /^\/(?:[a-z0-9_]{1,15}|i\/web)\/status\/(\d+)\/?$/i.exec(url.pathname)?.[1];
+}
+
+export function findConversationTimeline(root: ParentNode): HTMLElement | null {
+  const main = root.querySelector('main');
+  if (!main) return null;
+  const list = findSectionTimelineLists(main).find(list => list.closest('section[aria-labelledby]'));
+  if (list) return list;
+  const cells = main.querySelectorAll<HTMLElement>(
+    '[data-testid="primaryColumn"] section[aria-labelledby] [data-testid="cellInnerDiv"]',
+  );
+  return Array.from(cells).find(cell => !cell.closest(OUTSIDE_FEED))?.parentElement ?? null;
+}
+
 export function findSectionTimelineLists(root: ParentNode): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>('section ul')).filter(list => {
     if (list.closest(OUTSIDE_FEED)) return false;
@@ -59,7 +74,10 @@ export function hasNewTimelinePosts(records: MutationRecord[]): boolean {
   function belongsToTimeline(element: Element) {
     const row = element.closest('li[data-index]');
     if (!row?.parentElement) return false;
-    if (list === undefined) list = findVirtualTimelineList(document, location);
+    if (list === undefined) {
+      list = getConversationTweetId(location)
+        ? findConversationTimeline(document) : findVirtualTimelineList(document, location);
+    }
     return row.parentElement === list;
   }
   return records.some(({ attributeName, target, addedNodes }) => {

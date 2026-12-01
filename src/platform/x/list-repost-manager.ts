@@ -8,11 +8,14 @@ import {
 } from '../../features/list-reposts/list-repost-preference';
 import { isPromotedTweetArticle } from './promoted-tweet';
 import { findProfileTarget } from './dom-adapter';
-import { findSectionTimelineLists, findVirtualTimelineList, getXListId, timelineFeedId } from './virtual-timeline';
+import {
+  findConversationTimeline, findSectionTimelineLists, findVirtualTimelineList,
+  getConversationTweetId, getXListId, timelineFeedId,
+} from './virtual-timeline';
 import { frameIdentity, POST_FRAME_SELECTOR } from './post-frame';
 import { isDarkXPage } from './theme';
 
-export type XRepostTimelineSurface = 'home' | 'list' | 'profile';
+export type XRepostTimelineSurface = 'home' | 'list' | 'profile' | 'conversation';
 export type XRepostTimelineControlPlacement = 'append' | 'before';
 
 export interface XRepostTimelineTarget {
@@ -110,6 +113,7 @@ function findXListHeaderControlAnchor(
 interface XRepostTimelineRoute {
   key: string;
   surface: XRepostTimelineSurface;
+  focusedTweetId?: string;
 }
 
 function getXRepostTimelineRoute(url: URL): XRepostTimelineRoute | null {
@@ -120,6 +124,11 @@ function getXRepostTimelineRoute(url: URL): XRepostTimelineRoute | null {
   const listId = getXListId(url);
   if (listId) {
     return { key: `list:${listId}`, surface: 'list' };
+  }
+
+  const focusedTweetId = getConversationTweetId(url);
+  if (focusedTweetId) {
+    return { key: `conversation:${focusedTweetId}`, surface: 'conversation', focusedTweetId };
   }
 
   const segments = url.pathname.split('/').filter(Boolean);
@@ -141,6 +150,14 @@ export function findXRepostTimelineTarget(
   const route = getXRepostTimelineRoute(url);
   if (!route) {
     return null;
+  }
+
+  if (route.surface === 'conversation') {
+    const timeline = findConversationTimeline(root);
+    return timeline && {
+      timeline, surface: route.surface, routeKey: route.key,
+      controlAnchor: null, controlPlacement: 'before',
+    };
   }
 
   let virtualList: HTMLElement | null;
@@ -221,7 +238,17 @@ export function isPlainRepostArticle(article: HTMLElement): boolean {
 function getHiddenArticleKind(
   article: HTMLElement,
   preferences: ListRepostPreferences,
+  focusedTweetId?: string,
 ): HiddenArticleKind | null {
+  if (focusedTweetId) {
+    if (!preferences.hideAds || !isPromotedTweetArticle(article)) return null;
+    // On the semantic detail page the focused post has no clickable frame.
+    // Legacy replies carry their own status permalink inside the article.
+    const id = article.closest('li[data-index]')
+      ? frameIdentity(article.parentElement)?.tweetId
+      : extractTweetId(article);
+    return id && id !== focusedTweetId ? 'promoted-tweet' : null;
+  }
   if (isPromotedTweetArticle(article)) {
     return preferences.hideAds ? 'promoted-tweet' : null;
   }
@@ -235,9 +262,9 @@ class TimelineArticleVisibilityController {
   private readonly expandedTweetIds = new Set<string>();
   private expandedArticles = new WeakSet<HTMLElement>();
 
-  sync(timeline: HTMLElement, preferences: ListRepostPreferences): void {
+  sync(timeline: HTMLElement, preferences: ListRepostPreferences, focusedTweetId?: string): void {
     for (const article of [...this.hiddenArticles.keys()]) {
-      const kind = getHiddenArticleKind(article, preferences);
+      const kind = getHiddenArticleKind(article, preferences, focusedTweetId);
       if (
         !article.isConnected ||
         !timeline.contains(article) ||
@@ -250,7 +277,7 @@ class TimelineArticleVisibilityController {
 
     for (const article of timeline.querySelectorAll<HTMLElement>('article')) {
       if (article.parentElement?.closest('article')) continue;
-      const kind = getHiddenArticleKind(article, preferences);
+      const kind = getHiddenArticleKind(article, preferences, focusedTweetId);
       if (!kind || (kind === 'plain-repost' && this.isTemporarilyExpanded(article))) {
         continue;
       }
@@ -480,7 +507,7 @@ export function createXRepostTimelineManager(
   const visibility = new TimelineArticleVisibilityController();
   let currentTimeline: HTMLElement | null = null;
   let currentFeedId: string | undefined;
-  let currentRouteKey: string | null = null;
+  let currentRoute: XRepostTimelineRoute | null = null;
   let mounted: MountedXRepostTimelineControl | null = null;
   let preferences: ListRepostPreferences = {
     ...DEFAULT_LIST_REPOST_PREFERENCES,
@@ -489,11 +516,15 @@ export function createXRepostTimelineManager(
   let preferencesLoaded = false;
   let pendingPreferenceChanges: ListRepostPreferenceChange = {};
 
+  function syncVisibility() {
+    if (currentTimeline) {
+      visibility.sync(currentTimeline, preferences, currentRoute?.focusedTweetId);
+    }
+  }
+
   const applyPreference = (change: ListRepostPreferenceChange) => {
     preferences = { ...preferences, ...change };
-    if (currentTimeline) {
-      visibility.sync(currentTimeline, preferences);
-    }
+    syncVisibility();
   };
 
   const unsubscribe = repository.subscribe((change) => {
@@ -526,18 +557,18 @@ export function createXRepostTimelineManager(
       mounted?.destroy();
       mounted = null;
       currentTimeline = null;
-      currentRouteKey = null;
+      currentRoute = null;
       visibility.resetSession();
       return;
     }
 
-    if (currentRouteKey !== null && currentRouteKey !== route.key) {
+    if (currentRoute && currentRoute.key !== route.key) {
       mounted?.destroy();
       mounted = null;
       currentTimeline = null;
       visibility.resetSession();
     }
-    currentRouteKey = route.key;
+    currentRoute = route;
 
     const target = findXRepostTimelineTarget(root, url);
     if (target) {
@@ -563,7 +594,7 @@ export function createXRepostTimelineManager(
 
       currentTimeline = target.timeline;
       currentFeedId = feedId;
-      visibility.sync(target.timeline, preferences);
+      syncVisibility();
       return;
     }
 
@@ -577,9 +608,7 @@ export function createXRepostTimelineManager(
       visibility.restoreAll();
     }
 
-    if (currentTimeline) {
-      visibility.sync(currentTimeline, preferences);
-    }
+    syncVisibility();
   }
 
   function destroy() {
@@ -588,7 +617,7 @@ export function createXRepostTimelineManager(
     mounted?.destroy();
     mounted = null;
     currentTimeline = null;
-    currentRouteKey = null;
+    currentRoute = null;
     visibility.resetSession();
   }
 
