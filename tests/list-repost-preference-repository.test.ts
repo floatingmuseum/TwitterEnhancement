@@ -1,5 +1,6 @@
 import {
   HIDDEN_REPOST_DISPLAY_MODE_STORAGE_KEY,
+  ALLOWED_REPOSTER_PREFIX,
   HIDE_ADS_STORAGE_KEY,
   LocalListRepostPreferenceRepository,
   SHOW_LIST_REPOSTS_STORAGE_KEY,
@@ -7,11 +8,31 @@ import {
 import { FakeExtensionLocalStorage } from './fakes/fake-storage';
 
 describe('LocalListRepostPreferenceRepository', () => {
+  it('keeps normalized per-user changes independent across extension contexts', async () => {
+    const storage = new FakeExtensionLocalStorage();
+    const settings = new LocalListRepostPreferenceRepository(storage);
+    const timeline = new LocalListRepostPreferenceRepository(storage);
+    const listen = vi.fn();
+    const unsubscribe = settings.subscribe(listen);
+    await Promise.all([
+      settings.setReposterAllowed(' @Alice ', true),
+      timeline.setReposterAllowed('BOB', true),
+    ]);
+    await timeline.setReposterAllowed('alice', true);
+    await storage.set({ [ALLOWED_REPOSTER_PREFIX + 'not valid']: true, [ALLOWED_REPOSTER_PREFIX + 'bad']: 'true' });
+    expect((await settings.getPreferences()).allowedReposters).toEqual(new Set(['alice', 'bob']));
+    await expect(settings.setReposterAllowed('@@alice', true)).rejects.toThrow();
+    await timeline.setReposterAllowed('@ALICE', false);
+    expect(listen).toHaveBeenLastCalledWith({ reposterChanges: new Map([['alice', false]]) });
+    expect((await settings.getPreferences()).allowedReposters).toEqual(new Set(['bob']));
+    unsubscribe();
+  });
   it('defaults to hiding reposts and ads when no valid preference exists', async () => {
     const storage = new FakeExtensionLocalStorage();
     const repository = new LocalListRepostPreferenceRepository(storage);
 
     expect(await repository.getPreferences()).toEqual({
+      allowedReposters: new Set(),
       showReposts: false,
       hideAds: true,
       hiddenRepostDisplayMode: 'hidden',
@@ -20,6 +41,7 @@ describe('LocalListRepostPreferenceRepository', () => {
     storage.values.set(SHOW_LIST_REPOSTS_STORAGE_KEY, 'true');
     storage.values.set(HIDDEN_REPOST_DISPLAY_MODE_STORAGE_KEY, 'unknown');
     expect(await repository.getPreferences()).toEqual({
+      allowedReposters: new Set(),
       showReposts: false,
       hideAds: true,
       hiddenRepostDisplayMode: 'hidden',
@@ -44,6 +66,7 @@ describe('LocalListRepostPreferenceRepository', () => {
     const repository = new LocalListRepostPreferenceRepository(storage);
 
     expect(await repository.getPreferences()).toEqual({
+      allowedReposters: new Set(),
       showReposts: true,
       hideAds: true,
       hiddenRepostDisplayMode: 'social-context',
@@ -62,6 +85,7 @@ describe('LocalListRepostPreferenceRepository', () => {
     await repository.setHiddenRepostDisplayMode('divider');
     await repository.setHideAds(false);
     expect(await repository.getPreferences()).toEqual({
+      allowedReposters: new Set(),
       showReposts: true,
       hideAds: false,
       hiddenRepostDisplayMode: 'divider',
@@ -74,6 +98,7 @@ describe('LocalListRepostPreferenceRepository', () => {
 
     await repository.setHideAds(true);
     expect(await repository.getPreferences()).toEqual({
+      allowedReposters: new Set(),
       showReposts: false,
       hideAds: true,
       hiddenRepostDisplayMode: 'social-context',

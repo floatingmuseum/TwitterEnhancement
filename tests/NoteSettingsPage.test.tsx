@@ -16,6 +16,30 @@ import { LocalUserNoteRepository } from '../src/shared/storage/user-note-reposit
 import { FakeExtensionLocalStorage } from './fakes/fake-storage';
 
 describe('NoteSettingsPage', () => {
+  it('adds and removes normalized handles and reflects changes from the timeline', async () => {
+    const user = userEvent.setup();
+    const storage = new FakeExtensionLocalStorage();
+    const list = new LocalListRepostPreferenceRepository(storage);
+    render(<NoteSettingsPage repository={new LocalUserNoteRepository(storage)}
+      interfaceModuleRepository={new LocalInterfaceModuleVisibilityRepository(storage)} listRepostRepository={list} />);
+    const input = screen.getByRole('textbox', { name: 'X 用户名' });
+    await waitFor(() => expect(input).toBeEnabled());
+    await user.type(input, '@Alice{Enter}');
+    expect(await screen.findByRole('button', { name: '移除 @alice' })).toBeVisible();
+    await user.type(input, 'ALICE{Enter}');
+    expect(screen.getByText('@alice 已在名单中。')).toBeVisible();
+    await user.clear(input);
+    await user.type(input, 'bad.name{Enter}');
+    expect(screen.getByText(/请输入有效的 X 用户名/)).toBeVisible();
+    await act(() => list.setReposterAllowed('bob', true));
+    const remove = screen.getByRole('button', { name: '移除 @bob' });
+    vi.spyOn(list, 'setReposterAllowed').mockRejectedValueOnce(new Error('Storage unavailable'));
+    await user.click(remove);
+    expect(screen.getByText('名单保存失败，请重试。')).toBeVisible();
+    await user.click(remove);
+    expect(screen.queryByRole('button', { name: '移除 @bob' })).toBeNull();
+    expect((await list.getPreferences()).allowedReposters).toEqual(new Set(['alice']));
+  });
   it('lists local notes and searches display names, handles, and note text', async () => {
     const user = userEvent.setup();
     const storage = new FakeExtensionLocalStorage();
@@ -93,7 +117,7 @@ describe('NoteSettingsPage', () => {
       screen.getByRole('heading', { name: '隐藏转贴的呈现方式' }),
     ).toBeInTheDocument();
     expect(
-      screen.getAllByText('一条来自某用户的转贴已被收起，点击可还原'),
+      screen.getAllByText('小林 @lin 的转贴已收起 · 仅展开这条'),
     ).toHaveLength(3);
     expect(hiddenMode).toBeChecked();
 
@@ -260,6 +284,8 @@ describe('NoteSettingsPage', () => {
 
     await act(async () => {
       await listRepostRepository.setHideAds(false);
+      await listRepostRepository.setReposterAllowed('bob', true);
+      await listRepostRepository.setReposterAllowed('carol', false);
     });
     expect(adSwitch).not.toBeChecked();
     expect(adSwitch).toBeEnabled();
@@ -268,6 +294,7 @@ describe('NoteSettingsPage', () => {
     await act(async () => {
       finishLoad?.({
         showReposts: false,
+        allowedReposters: new Set(['alice', 'carol']),
         hideAds: true,
         hiddenRepostDisplayMode: 'social-context',
       });
@@ -275,5 +302,8 @@ describe('NoteSettingsPage', () => {
     expect(sourceMode).toBeChecked();
     expect(sourceMode).toBeEnabled();
     expect(adSwitch).not.toBeChecked();
+    expect(screen.getByRole('button', { name: '移除 @alice' })).toBeVisible();
+    expect(screen.getByRole('button', { name: '移除 @bob' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: '移除 @carol' })).toBeNull();
   });
 });

@@ -22,6 +22,7 @@ import { readCapturedTwitterVideoUrls } from '../../src/platform/x/twitter-video
 import { createXVideoDownloadManager } from '../../src/platform/x/video-download-manager';
 import { createXVideoDurationManager } from '../../src/platform/x/video-duration-manager';
 import './video-duration.css';
+import './repost-attribution.css';
 import { interfaceModuleVisibilityRepository } from '../../src/shared/storage/browser-interface-module-visibility-repository';
 import { listRepostPreferenceRepository } from '../../src/shared/storage/browser-list-repost-preference-repository';
 import { userNoteRepository } from '../../src/shared/storage/browser-user-note-repository';

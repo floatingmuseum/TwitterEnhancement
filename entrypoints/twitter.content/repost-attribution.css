@@ -1,0 +1,25 @@
+/* Only the native attribution row containing our expanded switch uses this layout. */
+article :has(> [data-te-reposter-placement="row"]) {
+  display: flex !important;
+  flex-flow: row nowrap !important;
+  align-items: center !important;
+  align-self: stretch !important;
+  inline-size: auto !important;
+  min-inline-size: 0;
+}
+
+article :has(+ [data-te-reposter-placement="row"]),
+article :has(+ [data-te-reposter-placement="row"]) a {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+article [data-te-reposter-placement="before-source"] + * {
+  display: block;
+  max-inline-size: calc(100% - 7em);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -18,7 +18,7 @@ class FakeRepostPreferenceRepository
   hideAds = true;
 
   async getPreferences() {
-    return { showReposts: this.showReposts, hideAds: this.hideAds, hiddenRepostDisplayMode: 'hidden' as const };
+    return { showReposts: this.showReposts, hideAds: this.hideAds, hiddenRepostDisplayMode: 'hidden' as const, allowedReposters: new Set<string>() };
   }
 
   async setShowReposts(showReposts: boolean): Promise<void> {
@@ -29,6 +29,7 @@ class FakeRepostPreferenceRepository
   }
 
   async setHiddenRepostDisplayMode(): Promise<void> {}
+  setReposterAllowed = vi.fn(async (_handle: string, _allowed: boolean) => {});
 
   async setHideAds(hideAds: boolean): Promise<void> {
     this.hideAds = hideAds;

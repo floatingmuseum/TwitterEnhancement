@@ -1,18 +1,24 @@
 :host {
   --te-placeholder-bg: #ffffff;
   --te-placeholder-hover: rgba(15, 20, 25, 0.08);
-  --te-placeholder-muted: #536471;
   --te-placeholder-line: #c7d0d7;
-  display: block;
+  display: flex;
   width: 100%;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
 
 :host([data-te-theme="dark"]) {
   --te-placeholder-bg: #000000;
   --te-placeholder-hover: rgba(239, 243, 244, 0.08);
-  --te-placeholder-muted: #71767b;
   --te-placeholder-line: #2f3336;
+}
+
+:host([data-twitter-enhancement-repost-placeholder]) {
+  box-shadow: inset 0 1px var(--te-placeholder-line), inset 0 -1px var(--te-placeholder-line);
+}
+
+:host([data-twitter-enhancement-repost-placeholder="divider"]) {
+  background: linear-gradient(var(--te-placeholder-line), var(--te-placeholder-line))
+    center / calc(100% - 32px) 1px no-repeat;
 }
 
 *,
@@ -25,13 +31,15 @@
   position: relative;
   display: flex;
   width: 100%;
+  min-width: 0;
   align-items: center;
   border: 0;
   border-block: 1px solid var(--te-placeholder-line);
-  color: var(--te-placeholder-muted);
+  color: inherit;
   background: transparent;
   cursor: pointer;
   font: inherit;
+  letter-spacing: inherit;
 }
 
 .te-repost-placeholder:focus-visible {
@@ -40,38 +48,27 @@
 }
 
 .te-repost-placeholder--divider {
-  height: 25px;
+  min-height: 25px;
   justify-content: center;
   padding: 0 16px;
-}
-
-.te-repost-placeholder--divider::before {
-  position: absolute;
-  right: 16px;
-  left: 16px;
-  height: 1px;
-  background: var(--te-placeholder-line);
-  content: "";
 }
 
 .te-repost-placeholder--divider .te-repost-placeholder__content {
   position: relative;
   display: inline-flex;
+  min-width: 0;
   align-items: center;
   gap: 6px;
   padding: 2px 9px;
   border-radius: 999px;
   background: var(--te-placeholder-bg);
-  font-size: 12px;
-  font-weight: 650;
-  line-height: 16px;
   opacity: 0;
   transform: translateY(2px);
   transition: opacity 120ms ease, transform 120ms ease;
 }
 
-.te-repost-placeholder--divider:hover .te-repost-placeholder__content,
-.te-repost-placeholder--divider:focus-visible .te-repost-placeholder__content {
+:host(:focus-within) .te-repost-placeholder--divider .te-repost-placeholder__content,
+:host(:hover) .te-repost-placeholder--divider .te-repost-placeholder__content {
   opacity: 1;
   transform: translateY(0);
 }
@@ -92,9 +89,6 @@
   min-width: 0;
   align-items: center;
   gap: 7px;
-  font-size: 13px;
-  font-weight: 650;
-  line-height: 18px;
 }
 
 .te-repost-placeholder__icon {
@@ -108,6 +102,129 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+:host([data-te-reposter-switch]) {
+  display: inline-flex;
+  vertical-align: middle;
+  align-items: center;
+  width: auto;
+  margin-inline: 8px;
+}
+
+.te-reposter-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  background: transparent;
+  white-space: nowrap;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+:host([data-te-reposter-placement]) {
+  flex: none;
+  margin-inline: auto 0;
+  padding-inline-start: 8px;
+}
+
+:host([data-te-reposter-placement="before-source"]) {
+  display: flex;
+  box-sizing: border-box;
+  position: relative;
+  z-index: 1;
+  align-items: flex-start;
+  justify-content: flex-end;
+  inline-size: 100%;
+  block-size: 0;
+  margin-block-end: calc(0px - var(--te-source-gap, 0px));
+  pointer-events: none;
+}
+
+:host([data-te-reposter-placement]) .te-reposter-switch {
+  pointer-events: auto;
+}
+
+.te-reposter-switch::after {
+  content: '';
+  width: 23px;
+  height: 14px;
+  border-radius: 7px;
+  background: radial-gradient(circle at 7px 50%, white 4px, transparent 5px), #657786;
+}
+
+.te-reposter-switch[aria-checked="true"]::after {
+  background: radial-gradient(circle at 16px 50%, white 4px, transparent 5px), #1679b9;
+}
+
+.te-reposter-switch:focus-visible { outline: 2px solid #1d9bf0; }
+.te-reposter-switch:hover { background-color: var(--te-placeholder-hover); }
+
+:host([data-twitter-enhancement-repost-placeholder="divider"]) [data-te-reposter-switch] {
+  background-color: var(--te-placeholder-bg);
+}
+
+:host([data-twitter-enhancement-repost-placeholder="divider"]:not(:hover):not(:focus-within)) [data-te-reposter-switch] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Once X has laid out the source row, use its coordinates for both reveal modes. */
+:host([data-te-aligned]) {
+  position: relative;
+  display: block;
+  height: var(--te-row-height);
+  box-shadow: none;
+}
+
+:host([data-te-aligned]) .te-repost-placeholder {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+}
+
+:host([data-te-aligned]) .te-repost-placeholder__content {
+  position: static;
+  display: contents;
+}
+
+:host([data-te-aligned]) .te-repost-placeholder__icon {
+  position: absolute;
+  left: var(--te-row-icon-left);
+  top: var(--te-row-icon-top);
+  width: var(--te-row-icon-width);
+  height: var(--te-row-icon-height);
+}
+
+:host([data-te-aligned]) .te-repost-placeholder__label {
+  position: absolute;
+  left: var(--te-row-text-left);
+  right: var(--te-row-text-right);
+  top: var(--te-row-text-top);
+  text-align: start;
+}
+
+:host([data-te-aligned]) [data-te-reposter-switch] {
+  position: absolute;
+  top: var(--te-row-switch-top);
+  right: var(--te-row-switch-right);
+  margin: 0;
+}
+
+:host([data-te-aligned][data-twitter-enhancement-repost-placeholder="divider"]:not(:hover):not(:focus-within)) .te-repost-placeholder__content {
+  visibility: hidden;
+}
+
+:host([data-te-aligned][data-twitter-enhancement-repost-placeholder="divider"]:is(:hover, :focus-within)) {
+  background: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

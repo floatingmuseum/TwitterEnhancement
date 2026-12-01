@@ -61,7 +61,7 @@ it('mounts before the home feed and collapses only the repost frame in its virtu
   const frame = document.querySelector<HTMLElement>('#repost')!;
   expect(frame.style.display).toBe('none');
   const button = frame.previousElementSibling?.shadowRoot?.querySelector('button');
-  expect(button?.textContent).toContain('Source');
+  expect(button).toHaveTextContent('Source @source 的转贴已收起 · 仅展开这条');
   button?.click();
   manager.sync(document, home);
   expect(frame.style.display).toBe('grid');
@@ -76,6 +76,168 @@ it('binds timestamp notes to the main, quoted and reposted authors', () => {
     ['alice', '/Alice/status/101', 'Alice'], ['bob', '/Bob/status/202', 'Bob'],
     ['carol', '/Carol/status/303', 'Carol'],
   ]);
+});
+
+it.each(['divider', 'social-context'] as const)('allows and revokes the reposter in %s mode', async mode => {
+  const repo = new LocalListRepostPreferenceRepository(new FakeExtensionLocalStorage());
+  await repo.setHiddenRepostDisplayMode(mode);
+  const manager = createXRepostTimelineManager(() => null, repo);
+  const frame = document.querySelector<HTMLElement>('#repost')!;
+  const sourceLink = frame.querySelector<HTMLAnchorElement>('a[href="/source"]')!;
+  sourceLink.parentElement!.style.cssText = 'display:flex;flex-direction:column';
+  sourceLink.innerHTML = '<span style="font-size:15px;color:rgb(88, 98, 108)">まきこちゃん「<img alt="😊">」</span> 已转帖';
+  const placeholder = () => frame.previousElementSibling?.shadowRoot;
+  const toggle = (root: ParentNode | null | undefined) =>
+    root?.querySelector('[data-te-reposter-switch]')?.shadowRoot?.querySelector<HTMLButtonElement>('[role="switch"]');
+  manager.sync(document, home);
+  await vi.waitFor(() => expect(toggle(placeholder())).toBeTruthy());
+  const reveal = placeholder()?.querySelector('button');
+  const label = 'まきこちゃん「😊」 @source 的转贴已收起 · 仅展开这条';
+  expect(reveal?.textContent).toBe(label);
+  expect(reveal).toHaveAccessibleName(label);
+  expect(reveal).toHaveAttribute('title', label);
+  // One-off expansion neither adds a user nor survives enabling then revoking that user.
+  reveal?.click();
+  manager.sync(document, home);
+  expect(frame.style.display).toBe('grid');
+  expect(sourceLink).toBeVisible();
+  const row = frame.querySelector('article > div')!;
+  const control = row.lastElementChild as HTMLElement;
+  expect(control).toHaveAttribute('data-te-reposter-placement', 'row');
+  expect(control.style.fontSize).toBe('15px');
+  expect(control.style.color).toBe('rgb(88, 98, 108)');
+  sourceLink.firstElementChild!.setAttribute('style', 'font-size:16px;color:rgb(165, 175, 185)');
+  manager.sync(document, home);
+  expect(row.lastElementChild).toBe(control);
+  expect(control.style.fontSize).toBe('16px');
+  expect(control.style.color).toBe('rgb(165, 175, 185)');
+  expect(sourceLink.querySelector('img')).toHaveAttribute('alt', '😊');
+  expect((await repo.getPreferences()).allowedReposters.size).toBe(0);
+  toggle(frame)?.click();
+  expect(toggle(frame)).toHaveAttribute('aria-checked', 'true');
+  expect((await repo.getPreferences()).allowedReposters).toEqual(new Set(['source']));
+  toggle(frame)?.click();
+  expect(frame.style.display).toBe('none');
+  expect(toggle(placeholder())).toHaveAttribute('aria-checked', 'false');
+  expect(placeholder()?.querySelector('[data-te-reposter-switch]')).not.toHaveAttribute('data-te-reposter-placement');
+  toggle(placeholder())?.click();
+  expect(frame.style.display).toBe('grid');
+  manager.destroy();
+  expect(frame.querySelector('[data-te-reposter-switch]')).toBeNull();
+});
+
+it.each(['divider', 'social-context'] as const)('uses the native attribution typography across expansion in %s mode', async mode => {
+  const repo = new LocalListRepostPreferenceRepository(new FakeExtensionLocalStorage());
+  await repo.setHiddenRepostDisplayMode(mode);
+  const frame = document.querySelector<HTMLElement>('#repost')!;
+  const source = frame.querySelector<HTMLAnchorElement>('a[href="/source"]')!;
+  source.innerHTML = '<span>Peter Steinberger 已转贴</span>';
+  const name = source.firstElementChild as HTMLElement;
+  name.style.cssText = 'font: italic 700 17px/23px Georgia; letter-spacing: 0.4px; color: rgb(113, 118, 123)';
+  const manager = createXRepostTimelineManager(() => null, repo);
+  manager.sync(document, home);
+  const collapsed = () => frame.previousElementSibling as HTMLElement | null;
+  const expectSourceStyle = (host: HTMLElement | null) => {
+    const native = getComputedStyle(name);
+    for (const key of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'color'] as const) {
+      expect(host?.style[key]).toBe(native[key]);
+    }
+  };
+  await vi.waitFor(() => expectSourceStyle(collapsed()));
+  await repo.setShowReposts(true);
+  expectSourceStyle(frame.querySelector('[data-te-reposter-switch]'));
+  await repo.setShowReposts(false);
+  name.style.color = 'rgb(83, 100, 113)';
+  name.style.fontSize = '19px';
+  manager.sync(document, home);
+  expectSourceStyle(collapsed());
+  manager.destroy();
+});
+
+it('positions the collapsed label, icon and switch using the expanded row and remeasures on a width change', async () => {
+  const repo = new LocalListRepostPreferenceRepository(new FakeExtensionLocalStorage());
+  await repo.setHiddenRepostDisplayMode('social-context');
+  const manager = createXRepostTimelineManager(() => null, repo);
+  const frame = document.querySelector<HTMLElement>('#repost')!;
+  const row = frame.querySelector<HTMLElement>('article > div')!;
+  const rect = (x: number, y: number, width: number, height: number) => new DOMRect(x, y, width, height);
+  try {
+    manager.sync(document, home);
+    await vi.waitFor(() => expect(frame.previousElementSibling?.shadowRoot).toBeTruthy());
+    const host = frame.previousElementSibling as HTMLElement;
+    const label = host.shadowRoot!.querySelector<HTMLElement>('.te-repost-placeholder__label')!;
+    const switchHost = host.shadowRoot!.querySelector<HTMLElement>('[data-te-reposter-switch]')!;
+    const toggle = switchHost.shadowRoot!.querySelector('button')!;
+    let width = 600;
+    Object.defineProperty(host, 'clientWidth', { get: () => width });
+    vi.spyOn(host, 'getBoundingClientRect').mockImplementation(() => rect(40, 100, width, 34));
+    vi.spyOn(frame, 'getBoundingClientRect').mockImplementation(() => rect(40, 134, width, 300));
+    const measureRow = vi.spyOn(row, 'getBoundingClientRect').mockImplementation(() => {
+      expect(frame.style.display).toBe('grid');
+      expect(row).toContainElement(switchHost);
+      return rect(56, 142, width - 36, 20);
+    });
+    vi.spyOn(row.querySelector('svg')!, 'getBoundingClientRect').mockReturnValue(rect(56, 144, 16, 16));
+    vi.spyOn(toggle, 'getBoundingClientRect').mockImplementation(() => rect(40 + width - 90, 142, 70, 20));
+    vi.spyOn(label, 'getBoundingClientRect').mockReturnValue(rect(60, 102, 160, 20));
+    const createRange = document.createRange.bind(document);
+    vi.spyOn(document, 'createRange').mockImplementation(() => {
+      const range = createRange();
+      range.getBoundingClientRect = () => range.startContainer === label.firstChild
+        ? rect(60, 104, 8, 16) : rect(80, 146, 8, 16);
+      return range;
+    });
+    frame.querySelector('article')!.style.paddingBottom = '9px';
+    manager.sync(document, home);
+    const offset = (name: string) => host.style.getPropertyValue(`--te-row-${name}`);
+    expect(host).toHaveAttribute('data-te-aligned');
+    expect(['icon-left', 'icon-top', 'icon-width', 'icon-height', 'text-left', 'text-top',
+      'text-right', 'switch-right', 'switch-top', 'height'].map(offset)).toEqual([
+      '16px', '10px', '16px', '16px', '40px', '10px', '98px', '20px', '8px', '37px',
+    ]);
+    expect(frame.style.display).toBe('none');
+    manager.sync(document, home);
+    expect(measureRow).toHaveBeenCalledTimes(1);
+    width = 320;
+    manager.sync(document, home);
+    expect(measureRow).toHaveBeenCalledTimes(2);
+    expect(offset('switch-right')).toBe('20px');
+    expect(host.shadowRoot!.querySelector('[data-te-reposter-switch]')?.shadowRoot?.querySelector('button')).toBe(toggle);
+  } finally {
+    manager.destroy();
+    vi.restoreAllMocks();
+  }
+});
+
+it('offers only removal on allowed reposts in fully hidden mode, including when showing all', async () => {
+  const repo = new LocalListRepostPreferenceRepository(new FakeExtensionLocalStorage());
+  const manager = createXRepostTimelineManager(() => null, repo);
+  const frame = document.querySelector<HTMLElement>('#repost')!;
+  manager.sync(document, home);
+  await repo.setReposterAllowed('Carol', true);
+  expect(frame.style.display).toBe('none');
+  expect(frame.previousElementSibling).toBeNull();
+  await repo.setShowReposts(true);
+  expect(frame.style.display).toBe('grid');
+  expect(frame.querySelector('[data-te-reposter-switch]')).toBeNull();
+  await repo.setReposterAllowed('SOURCE', true);
+  const control = frame.querySelector('[data-te-reposter-switch]')!;
+  expect(control.shadowRoot?.querySelector('button')).toHaveAccessibleName('始终显示 @source 的转贴');
+  await repo.setShowReposts(false);
+  expect(frame.style.display).toBe('grid');
+  const link = frame.querySelector<HTMLAnchorElement>('a[href="/source"]')!;
+  link.href = '/SomeoneElse';
+  control.shadowRoot?.querySelector('button')?.click();
+  expect((await repo.getPreferences()).allowedReposters.has('source')).toBe(true);
+  manager.sync(document, home);
+  expect(frame.style.display).toBe('none');
+  expect(control.isConnected).toBe(false);
+  link.href = '/source';
+  manager.sync(document, home);
+  frame.querySelector('[data-te-reposter-switch]')?.shadowRoot?.querySelector('button')?.click();
+  expect(frame.style.display).toBe('none');
+  expect(frame.previousElementSibling).toBeNull();
+  manager.destroy();
 });
 
 it('restores a recycled post frame and moves the control when home feeds switch', () => {

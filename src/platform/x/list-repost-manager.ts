@@ -2,7 +2,7 @@ import repostPlaceholderStyles from '../../../entrypoints/twitter.content/repost
 import {
   DEFAULT_LIST_REPOST_PREFERENCES,
   type HiddenRepostDisplayMode,
-  type ListRepostPreferenceChange,
+  watchRepostPreferences,
   type ListRepostPreferenceRepository,
   type ListRepostPreferences,
 } from '../../features/list-reposts/list-repost-preference';
@@ -14,6 +14,9 @@ import {
 } from './virtual-timeline';
 import { frameIdentity, POST_FRAME_SELECTOR } from './post-frame';
 import { isDarkXPage } from './theme';
+import { applyRepostAttributionStyle, findRepostAttribution, type RepostAttribution } from './repost-attribution';
+import { createReposterSwitch, placeReposterSwitch } from './reposter-switch';
+import { alignRepostPlaceholder } from './repost-placeholder-layout';
 
 export type XRepostTimelineSurface = 'home' | 'list' | 'profile' | 'conversation';
 export type XRepostTimelineControlPlacement = 'append' | 'before';
@@ -214,83 +217,107 @@ export function findXRepostTimelineTarget(
   };
 }
 
-function repostContext(article: HTMLElement): string | undefined {
-  const marker = article.querySelector<HTMLElement>('[data-testid="socialContext"]');
-  const enclosingLink = marker?.closest('[data-testid="quoteTweet"], [role="link"]');
-  if (marker?.closest('article') === article && !(enclosingLink && article.contains(enclosingLink))) {
-    return marker.textContent?.trim();
-  }
-  // In the semantic layout only the attribution row, above the original
-  // post, pairs the repost icon with a profile link. Ignore action buttons.
-  const row = article.firstElementChild;
-  if (row?.querySelector(':scope > span [data-icon="icon-repost-fill"]')) {
-    return row.querySelector(':scope > div > a[href]')?.textContent?.trim();
-  }
-}
-
 export function isPlainRepostArticle(article: HTMLElement): boolean {
-  const socialContext = article.matches('article') && repostContext(article);
-  return socialContext
-    ? /(?:\bReposted\b|(?:已)?转(?:帖|贴)(?:了)?)/iu.test(socialContext)
-    : false;
+  return findRepostAttribution(article) !== null;
 }
 
-function getHiddenArticleKind(
+function shouldHidePromotedTweet(
   article: HTMLElement,
-  preferences: ListRepostPreferences,
   focusedTweetId?: string,
-): HiddenArticleKind | null {
+): boolean {
   if (focusedTweetId) {
-    if (!preferences.hideAds || !isPromotedTweetArticle(article)) return null;
     // On the semantic detail page the focused post has no clickable frame.
     // Legacy replies carry their own status permalink inside the article.
     const id = article.closest('li[data-index]')
       ? frameIdentity(article.parentElement)?.tweetId
       : extractTweetId(article);
-    return id && id !== focusedTweetId ? 'promoted-tweet' : null;
+    return !!id && id !== focusedTweetId;
   }
-  if (isPromotedTweetArticle(article)) {
-    return preferences.hideAds ? 'promoted-tweet' : null;
-  }
-  return !preferences.showReposts && isPlainRepostArticle(article)
-    ? 'plain-repost'
-    : null;
+  return true;
 }
 
 class TimelineArticleVisibilityController {
   private readonly hiddenArticles = new Map<HTMLElement, HiddenArticleState>();
-  private readonly expandedTweetIds = new Set<string>();
-  private expandedArticles = new WeakSet<HTMLElement>();
+  private readonly expansions = new Map<string, { ids: Set<string>; articles: WeakSet<HTMLElement> }>();
+  private readonly switches = new Map<HTMLElement, { host: HTMLElement; handle: string; allowed: boolean }>();
+
+  private readonly layouts = new WeakMap<Element, {
+    width: number; viewport: number; marker: HTMLElement; source: string; typography: string;
+  }>();
+  private readonly layoutObserver: ResizeObserver | undefined;
+  private layoutFrame?: number;
+
+  constructor(private readonly repository: ListRepostPreferenceRepository, syncVisibility: () => void) {
+    if (typeof ResizeObserver !== 'undefined') {
+      this.layoutObserver = new ResizeObserver(entries => {
+        if (this.layoutFrame !== undefined) return;
+        const widthChanged = entries.some(({ target, contentRect }) => contentRect.width > 0 &&
+          Math.round(contentRect.width) !== this.layouts.get(target)?.width);
+        if (widthChanged) {
+          // Measuring can change the placeholder height. Write outside the observer's delivery cycle.
+          this.layoutFrame = requestAnimationFrame(() => {
+            this.layoutFrame = undefined;
+            syncVisibility();
+          });
+        }
+      });
+    }
+  }
 
   sync(timeline: HTMLElement, preferences: ListRepostPreferences, focusedTweetId?: string): void {
-    for (const article of [...this.hiddenArticles.keys()]) {
-      const kind = getHiddenArticleKind(article, preferences, focusedTweetId);
-      if (
-        !article.isConnected ||
-        !timeline.contains(article) ||
-        !kind ||
-        (kind === 'plain-repost' && this.isTemporarilyExpanded(article))
-      ) {
-        this.restore(article);
-      }
+    for (const handle of this.expansions.keys()) {
+      if (preferences.allowedReposters.has(handle)) this.expansions.delete(handle);
+    }
+    for (const article of this.hiddenArticles.keys()) {
+      if (!timeline.contains(article) || article.parentElement?.closest('article')) this.restore(article);
+    }
+    for (const article of this.switches.keys()) {
+      if (!timeline.contains(article) || article.parentElement?.closest('article')) this.removeSwitch(article);
     }
 
     for (const article of timeline.querySelectorAll<HTMLElement>('article')) {
       if (article.parentElement?.closest('article')) continue;
-      const kind = getHiddenArticleKind(article, preferences, focusedTweetId);
-      if (!kind || (kind === 'plain-repost' && this.isTemporarilyExpanded(article))) {
+      const promoted = isPromotedTweetArticle(article);
+      if (promoted || focusedTweetId) {
+        this.removeSwitch(article);
+        if (promoted && preferences.hideAds && shouldHidePromotedTweet(article, focusedTweetId)) {
+          this.hide(article, 'hidden', 'promoted-tweet');
+        } else {
+          this.restore(article);
+        }
         continue;
       }
 
-      this.hide(
-        article,
-        kind === 'promoted-tweet' ? 'hidden' : preferences.hiddenRepostDisplayMode,
-        kind,
-      );
+      const attribution = findRepostAttribution(article);
+      const handle = attribution?.handle;
+      const allowed = !!handle && preferences.allowedReposters.has(handle);
+      let revealButton: HTMLElement | null = null;
+      const mode = preferences.hiddenRepostDisplayMode;
+      if (attribution && !preferences.showReposts && !allowed && !this.isTemporarilyExpanded(article, handle)) {
+        const label = handle
+          ? `${attribution.source} 的转贴已收起 · 仅展开这条`
+          : `一条来自 ${attribution.source} 的转贴已被收起，点击可还原`;
+        const placeholder = this.hide(article, mode, 'plain-repost', label, attribution);
+        if (placeholder) {
+          revealButton = placeholder.shadowRoot?.querySelector('button') ?? null;
+        }
+      } else {
+        this.restore(article);
+      }
+      if (attribution && handle && (allowed || mode !== 'hidden')) {
+        this.syncSwitch(article, attribution, handle, allowed, revealButton);
+      } else {
+        this.removeSwitch(article);
+      }
     }
   }
 
   restoreAll(): void {
+    if (this.layoutFrame !== undefined) {
+      cancelAnimationFrame(this.layoutFrame);
+      this.layoutFrame = undefined;
+    }
+    for (const article of this.switches.keys()) this.removeSwitch(article);
     for (const article of [...this.hiddenArticles.keys()]) {
       this.restore(article);
     }
@@ -298,15 +325,35 @@ class TimelineArticleVisibilityController {
 
   resetSession(): void {
     this.restoreAll();
-    this.expandedTweetIds.clear();
-    this.expandedArticles = new WeakSet<HTMLElement>();
+    this.expansions.clear();
+  }
+
+  private removeSwitch(article: HTMLElement): void {
+    this.switches.get(article)?.host.remove();
+    this.switches.delete(article);
+  }
+
+  private syncSwitch(
+    article: HTMLElement, attribution: RepostAttribution, handle: string, allowed: boolean,
+    revealButton: HTMLElement | null,
+  ): void {
+    let control = this.switches.get(article);
+    if (!control || control.handle !== handle || control.allowed !== allowed) {
+      this.removeSwitch(article);
+      control = { host: createReposterSwitch(article, handle, allowed, this.repository), handle, allowed };
+      this.switches.set(article, control);
+    }
+    placeReposterSwitch(control.host, article, attribution, revealButton);
+    control.host.dataset.teTheme = isDarkXPage() ? 'dark' : 'light';
   }
 
   private hide(
     article: HTMLElement,
     mode: HiddenRepostDisplayMode,
     kind: HiddenArticleKind,
-  ): void {
+    label?: string,
+    attribution?: RepostAttribution,
+  ): HTMLElement | null {
     let state = this.hiddenArticles.get(article);
     const frame = article.parentElement;
     const isVirtualRowWrapper = frame?.parentElement?.matches('li[data-index]') &&
@@ -330,18 +377,20 @@ class TimelineArticleVisibilityController {
     }
 
     if (state.mode !== mode || state.kind !== kind) {
-      state.placeholderHost?.remove();
+      this.removePlaceholder(state.placeholderHost);
       state.placeholderHost = null;
       state.mode = mode;
       state.kind = kind;
     }
 
-    if (mode !== 'hidden' && !state.placeholderHost) {
+    if (mode !== 'hidden' && (!state.placeholderHost || state.placeholderHost.nextElementSibling !== container)) {
+      this.removePlaceholder(state.placeholderHost);
       state.placeholderHost = this.createPlaceholder(article, container, mode);
     }
     if (state.placeholderHost) {
       state.placeholderHost.dataset.teTheme = isDarkXPage() ? 'dark' : 'light';
-      this.updatePlaceholderLabel(state.placeholderHost, article);
+      if (label) this.updatePlaceholderLabel(state.placeholderHost, label);
+      if (attribution) this.syncPlaceholderLayout(state.placeholderHost, article, state, attribution);
     }
 
     delete article.dataset.twitterEnhancementHiddenPlainRepost;
@@ -353,6 +402,33 @@ class TimelineArticleVisibilityController {
     }
     container.style.setProperty('display', 'none', 'important');
     container.toggleAttribute('data-te-fully-hidden', mode === 'hidden');
+    return state.placeholderHost;
+  }
+
+  private syncPlaceholderLayout(
+    host: HTMLElement, article: HTMLElement, state: HiddenArticleState, attribution: RepostAttribution,
+  ): void {
+    applyRepostAttributionStyle(host, attribution.marker);
+    const width = host.clientWidth;
+    const viewport = window.innerWidth;
+    const typography = host.style.font + ' ' + host.style.letterSpacing;
+    const cached = this.layouts.get(host);
+    if (!width || (cached?.width === width && cached.viewport === viewport && cached.marker === attribution.marker &&
+      cached.source === attribution.source && cached.typography === typography)) return;
+
+    // Measure with the switch at its expanded position, including on the first
+    // visit when the default fully-hidden preference may already have run.
+    const { container } = state;
+    container.style.setProperty('display', state.value, state.priority);
+    container.removeAttribute('data-te-fully-hidden');
+    let switchHost: HTMLElement | undefined;
+    if (attribution.handle) {
+      this.syncSwitch(article, attribution, attribution.handle, false, null);
+      switchHost = this.switches.get(article)?.host;
+    }
+    const aligned = alignRepostPlaceholder(host, container, article, attribution, switchHost);
+    host.toggleAttribute('data-te-aligned', aligned);
+    this.layouts.set(host, { width, viewport, marker: attribution.marker, source: attribution.source, typography });
   }
 
   private createPlaceholder(
@@ -364,7 +440,6 @@ class TimelineArticleVisibilityController {
       return null;
     }
 
-    const label = getPlainRepostLabel(article);
     const host = document.createElement('div');
     host.dataset.twitterEnhancementRepostPlaceholder = mode;
     host.dataset.teTheme = isDarkXPage() ? 'dark' : 'light';
@@ -376,8 +451,6 @@ class TimelineArticleVisibilityController {
     button.className = `te-repost-placeholder te-repost-placeholder--${
       mode === 'divider' ? 'divider' : 'context'
     }`;
-    button.setAttribute('aria-label', label);
-    button.title = '点击可还原';
 
     const content = document.createElement('span');
     content.className = 'te-repost-placeholder__content';
@@ -393,7 +466,6 @@ class TimelineArticleVisibilityController {
     icon.append(iconPath);
     const labelElement = document.createElement('span');
     labelElement.className = 'te-repost-placeholder__label';
-    labelElement.textContent = label;
     content.append(icon, labelElement);
     button.append(content);
     shadowRoot.append(style, button);
@@ -401,45 +473,53 @@ class TimelineArticleVisibilityController {
     button.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
-      this.rememberTemporaryExpansion(article);
+      const handle = findRepostAttribution(article)?.handle ?? '';
+      let group = this.expansions.get(handle);
+      if (!group) {
+        group = { ids: new Set(), articles: new WeakSet() };
+        this.expansions.set(handle, group);
+      }
+      const id = extractTweetId(article);
+      if (id) group.ids.add(id);
+      else group.articles.add(article);
       this.restore(article);
     });
 
     container.insertAdjacentElement('beforebegin', host);
+    this.layoutObserver?.observe(host);
     return host;
+  }
+
+  private removePlaceholder(host: HTMLElement | null): void {
+    if (!host) return;
+    this.layoutObserver?.unobserve(host);
+    host.remove();
   }
 
   private updatePlaceholderLabel(
     host: HTMLElement,
-    article: HTMLElement,
+    label: string,
   ): void {
-    const label = getPlainRepostLabel(article);
     const button = host.shadowRoot?.querySelector<HTMLButtonElement>('button');
     const labelElement = host.shadowRoot?.querySelector<HTMLElement>(
       '.te-repost-placeholder__label',
     );
-    if (button) {
+    if (button && button.title !== label) {
       button.setAttribute('aria-label', label);
+      button.title = label;
     }
-    if (labelElement) {
+    if (labelElement && labelElement.textContent !== label) {
       labelElement.textContent = label;
     }
   }
 
-  private rememberTemporaryExpansion(article: HTMLElement): void {
-    const tweetId = extractTweetId(article);
-    if (tweetId) {
-      this.expandedTweetIds.add(tweetId);
-    } else {
-      this.expandedArticles.add(article);
-    }
-  }
-
-  private isTemporarilyExpanded(article: HTMLElement): boolean {
+  private isTemporarilyExpanded(article: HTMLElement, handle?: string | null): boolean {
+    const group = this.expansions.get(handle ?? '');
+    if (!group) return false;
     const tweetId = extractTweetId(article);
     return tweetId
-      ? this.expandedTweetIds.has(tweetId)
-      : this.expandedArticles.has(article);
+      ? group.ids.has(tweetId)
+      : group.articles.has(article);
   }
 
   private restore(article: HTMLElement): void {
@@ -448,7 +528,7 @@ class TimelineArticleVisibilityController {
       return;
     }
 
-    previous.placeholderHost?.remove();
+    this.removePlaceholder(previous.placeholderHost);
     previous.container.removeAttribute('data-te-fully-hidden');
     previous.container.style.removeProperty('display');
     if (previous.value) {
@@ -458,14 +538,6 @@ class TimelineArticleVisibilityController {
     delete article.dataset.twitterEnhancementHiddenPromotedTweet;
     this.hiddenArticles.delete(article);
   }
-}
-
-function getPlainRepostLabel(article: HTMLElement): string {
-  const socialContext = repostContext(article);
-  const source = socialContext
-    ?.replace(/\s*(?:Reposted|(?:已)?转(?:帖|贴)(?:了)?)\s*$/iu, '')
-    .trim() || '某用户';
-  return `一条来自 ${source} 的转贴已被收起，点击可还原`;
 }
 
 function extractTweetId(article: HTMLElement): string | null {
@@ -504,7 +576,7 @@ export function createXRepostTimelineManager(
   mount: MountXRepostTimelineControl,
   repository: ListRepostPreferenceRepository,
 ): XRepostTimelineManager {
-  const visibility = new TimelineArticleVisibilityController();
+  const visibility = new TimelineArticleVisibilityController(repository, syncVisibility);
   let currentTimeline: HTMLElement | null = null;
   let currentFeedId: string | undefined;
   let currentRoute: XRepostTimelineRoute | null = null;
@@ -512,9 +584,6 @@ export function createXRepostTimelineManager(
   let preferences: ListRepostPreferences = {
     ...DEFAULT_LIST_REPOST_PREFERENCES,
   };
-  let destroyed = false;
-  let preferencesLoaded = false;
-  let pendingPreferenceChanges: ListRepostPreferenceChange = {};
 
   function syncVisibility() {
     if (currentTimeline) {
@@ -522,31 +591,10 @@ export function createXRepostTimelineManager(
     }
   }
 
-  const applyPreference = (change: ListRepostPreferenceChange) => {
-    preferences = { ...preferences, ...change };
+  const unsubscribe = watchRepostPreferences(repository, next => {
+    preferences = next;
     syncVisibility();
-  };
-
-  const unsubscribe = repository.subscribe((change) => {
-    if (!preferencesLoaded) {
-      pendingPreferenceChanges = { ...pendingPreferenceChanges, ...change };
-    }
-    applyPreference(change);
   });
-  void repository
-    .getPreferences()
-    .then((storedPreferences) => {
-      preferencesLoaded = true;
-      if (!destroyed) {
-        applyPreference({ ...storedPreferences, ...pendingPreferenceChanges });
-      }
-      pendingPreferenceChanges = {};
-    })
-    .catch(() => {
-      preferencesLoaded = true;
-      pendingPreferenceChanges = {};
-      // Keep the privacy-oriented default when storage is temporarily unavailable.
-    });
 
   function sync(
     root: ParentNode = document,
@@ -612,7 +660,6 @@ export function createXRepostTimelineManager(
   }
 
   function destroy() {
-    destroyed = true;
     unsubscribe();
     mounted?.destroy();
     mounted = null;

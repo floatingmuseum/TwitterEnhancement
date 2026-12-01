@@ -14,6 +14,36 @@ import {
   isPlainRepostArticle,
 } from '../src/platform/x/list-repost-manager';
 import { mountXRepostTimelineUi } from '../src/platform/x/mount-list-repost-ui';
+import { findRepostAttribution } from '../src/platform/x/repost-attribution';
+import { LocalListRepostPreferenceRepository } from '../src/shared/storage/list-repost-preference-repository';
+import { FakeExtensionLocalStorage } from './fakes/fake-storage';
+
+it('binds legacy attribution only to the X profile in the social context', () => {
+  const article = document.createElement('article');
+  article.innerHTML = '<a role="link" href="/Alice"><span data-testid="socialContext">Bob Reposted</span></a><a href="/Bob">Bob</a>';
+  expect(findRepostAttribution(article)).toMatchObject({ handle: 'alice', source: 'Bob @alice' });
+  article.innerHTML = '<div data-testid="socialContext"><a href="https://twitter.com/Alice">Bob</a> 已转帖</div>';
+  expect(findRepostAttribution(article)).toMatchObject({ handle: 'alice', source: 'Bob @alice' });
+  for (const href of ['https://example.test/Alice', '/home', '/Bob/status/123']) {
+    article.querySelector('a')!.href = href;
+    expect(findRepostAttribution(article)?.handle).toBeNull();
+  }
+  article.innerHTML = '<div data-testid="socialContext">@Alice Reposted</div><a href="/Bob">Bob</a>';
+  expect(findRepostAttribution(article)).toMatchObject({ handle: null, source: '@Alice' });
+  article.innerHTML = '<div data-testid="quoteTweet"><a href="/Alice"><span data-testid="socialContext">Alice Reposted</span></a></div>';
+  expect(findRepostAttribution(article)).toBeNull();
+});
+
+it.each([
+  ['Reposted', '@alice'],
+  ['@Alice Reposted', '@Alice'],
+  ['Daily News @Alice 已转帖', 'Daily News @Alice'],
+])('uses the available attribution without repeating a username: %s', (text, source) => {
+  const article = document.createElement('article');
+  article.innerHTML = '<a href="/Alice" data-testid="socialContext"></a>';
+  article.firstElementChild!.textContent = text;
+  expect(findRepostAttribution(article)).toMatchObject({ handle: 'alice', source });
+});
 
 class FakeListRepostPreferenceRepository
   implements ListRepostPreferenceRepository
@@ -26,9 +56,10 @@ class FakeListRepostPreferenceRepository
     public hideAds = true,
   ) {}
 
-  async getPreferences() {
+  async getPreferences(): Promise<ListRepostPreferences> {
     return {
       showReposts: this.showReposts,
+      allowedReposters: new Set<string>(),
       hiddenRepostDisplayMode: this.hiddenRepostDisplayMode,
       hideAds: this.hideAds,
     };
@@ -40,6 +71,8 @@ class FakeListRepostPreferenceRepository
       listener({ showReposts });
     }
   }
+
+  setReposterAllowed = vi.fn(async (_handle: string, _allowed: boolean) => {});
 
   async setHideAds(hideAds: boolean): Promise<void> {
     this.hideAds = hideAds;
@@ -190,6 +223,32 @@ describe('X repost timeline manager', () => {
 
   beforeEach(() => {
     document.body.innerHTML = '';
+  });
+
+  it.each([
+    { render: renderListPage, url: listUrl },
+    { render: renderProfilePage, url: new URL('https://x.com/alice') },
+  ])('applies the same saved handle on $url and keeps promoted posts filtered', async ({ render, url }) => {
+    render();
+    const marker = document.querySelector<HTMLElement>('[data-testid="socialContext"]')!;
+    const attribution = '<a role="link" href="/News"><span data-testid="socialContext">Daily News Reposted</span></a>';
+    const repost = marker.closest('article')!;
+    marker.outerHTML = attribution;
+    const promoted = appendPromotedTweet();
+    promoted.insertAdjacentHTML('afterbegin', attribution);
+    const repo = new LocalListRepostPreferenceRepository(new FakeExtensionLocalStorage());
+    await repo.setReposterAllowed('news', true);
+    const manager = createXRepostTimelineManager(() => null, repo);
+    manager.sync(document, url);
+    await vi.waitFor(() => expect(repost.querySelector('[data-te-reposter-switch]')).toBeTruthy());
+    const sourceLink = repost.querySelector('a[href="/News"]')!;
+    expect(sourceLink.previousElementSibling).toHaveAttribute('data-te-reposter-placement', 'before-source');
+    expect(repost.style.display).not.toBe('none');
+    expect(promoted.style.display).toBe('none');
+    expect(promoted.querySelector('[data-te-reposter-switch]')).toBeNull();
+    await repo.setReposterAllowed('news', false);
+    expect(repost.style.display).toBe('none');
+    manager.destroy();
   });
 
   it('recognizes list timelines without matching their subpages', () => {
@@ -714,7 +773,7 @@ describe('X repost timeline manager', () => {
     );
     manager.sync(document, new URL('https://x.com/home'));
     await repository.setHideAds(false);
-    resolvePreferences?.({ showReposts: true, hiddenRepostDisplayMode: 'social-context', hideAds: true });
+    resolvePreferences?.({ showReposts: true, hiddenRepostDisplayMode: 'social-context', hideAds: true, allowedReposters: new Set() });
     await Promise.resolve();
 
     expect(article.style.display).toBe('flex');

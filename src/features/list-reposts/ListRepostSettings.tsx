@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { RepostAllowlistSettings } from './RepostAllowlistSettings';
 import {
   DEFAULT_LIST_REPOST_PREFERENCES,
   type HiddenRepostDisplayMode,
@@ -37,6 +38,7 @@ export function ListRepostSettings({ repository }: ListRepostSettingsProps) {
   return (
     <>
       <RepostDisplaySettings repository={repository} />
+      <RepostAllowlistSettings repository={repository} />
       <AdFilterSettings repository={repository} />
     </>
   );
@@ -141,7 +143,7 @@ function RepostDisplaySettings({ repository }: ListRepostSettingsProps) {
               <span className="preview-post-line" />
               <span className="preview-repost-trace">
                 <span className="preview-repost-icon">↻</span>
-                <span>一条来自某用户的转贴已被收起，点击可还原</span>
+                <span>小林 @lin 的转贴已收起 · 仅展开这条</span>
               </span>
               <span className="preview-post-line preview-post-line--short" />
             </span>

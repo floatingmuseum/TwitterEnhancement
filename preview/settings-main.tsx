@@ -51,12 +51,19 @@ class PreviewInterfaceModuleRepository
 }
 
 class PreviewListRepostRepository implements ListRepostPreferenceRepository {
+  private readonly allowedReposters = new Set<string>();
   private mode: HiddenRepostDisplayMode = 'hidden';
   private hideAds = true;
   private readonly listeners = new Set<ListRepostPreferenceListener>();
 
   async getPreferences() {
-    return { showReposts: false, hideAds: this.hideAds, hiddenRepostDisplayMode: this.mode };
+    return { showReposts: false, hideAds: this.hideAds, hiddenRepostDisplayMode: this.mode, allowedReposters: new Set(this.allowedReposters) };
+  }
+
+  async setReposterAllowed(handle: string, allowed: boolean) {
+    if (allowed) this.allowedReposters.add(handle);
+    else this.allowedReposters.delete(handle);
+    for (const listener of this.listeners) listener({ reposterChanges: new Map([[handle, allowed]]) });
   }
 
   async setShowReposts(): Promise<void> {}

@@ -92,7 +92,7 @@ function linkReferencesHandle(link: HTMLAnchorElement, handle: string): boolean 
   }
 }
 
-function identityText(element: Element): string {
+export function identityText(element: Element): string {
   let text = '';
 
   for (const node of element.childNodes) {
@@ -292,7 +292,7 @@ function belongsToTweetHeader(element: Element, scope: HTMLElement): boolean {
   return true;
 }
 
-function tweetLinkHandle(link: HTMLAnchorElement, kind: 'profile' | 'status'): string | null {
+export function tweetLinkHandle(link: HTMLAnchorElement, kind: 'profile' | 'status'): string | null {
   try {
     const url = new URL(link.getAttribute('href') ?? '', 'https://x.com');
     if (url.protocol !== 'https:' || !['x.com', 'twitter.com'].includes(url.hostname)) {
