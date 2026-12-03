@@ -13,7 +13,17 @@
 }
 
 :host([data-twitter-enhancement-repost-placeholder]) {
-  box-shadow: inset 0 1px var(--te-placeholder-line), inset 0 -1px var(--te-placeholder-line);
+  position: relative;
+}
+
+/* Replace the hidden post's bottom edge without changing the virtual row height. */
+:host([data-twitter-enhancement-repost-placeholder])::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background-color: var(--x-border-divider, var(--te-placeholder-line));
+  pointer-events: none;
 }
 
 :host([data-twitter-enhancement-repost-placeholder="divider"]) {
@@ -34,7 +44,6 @@
   min-width: 0;
   align-items: center;
   border: 0;
-  border-block: 1px solid var(--te-placeholder-line);
   color: inherit;
   background: transparent;
   cursor: pointer;
@@ -130,7 +139,6 @@
 
 :host([data-te-reposter-placement]) {
   flex: none;
-  margin-inline: auto 0;
   padding-inline-start: 8px;
 }
 
@@ -143,6 +151,7 @@
   justify-content: flex-end;
   inline-size: 100%;
   block-size: 0;
+  margin-inline: auto 0;
   margin-block-end: calc(0px - var(--te-source-gap, 0px));
   pointer-events: none;
 }
@@ -177,10 +186,8 @@
 
 /* Once X has laid out the source row, use its coordinates for both reveal modes. */
 :host([data-te-aligned]) {
-  position: relative;
   display: block;
   height: var(--te-row-height);
-  box-shadow: none;
 }
 
 :host([data-te-aligned]) .te-repost-placeholder {
@@ -188,7 +195,6 @@
   inset: 0;
   min-height: 0;
   padding: 0;
-  border: 0;
 }
 
 :host([data-te-aligned]) .te-repost-placeholder__content {

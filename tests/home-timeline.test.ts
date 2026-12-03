@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { findXNoteSurfaceTargets } from '../src/platform/x/dom-adapter';
 import { findXImageDownloadTargets } from '../src/platform/x/image-download-manager';
 import { createXInterfaceLayoutManager } from '../src/platform/x/interface-layout-manager';
@@ -154,6 +155,28 @@ it.each(['divider', 'social-context'] as const)('uses the native attribution typ
   manager.destroy();
 });
 
+it('keeps the expanded switch at the row end when the page resets element margins', async () => {
+  const repo = new LocalListRepostPreferenceRepository(new FakeExtensionLocalStorage());
+  await repo.setHiddenRepostDisplayMode('social-context');
+  await repo.setShowReposts(true);
+  const manager = createXRepostTimelineManager(() => null, repo);
+  const style = document.head.appendChild(document.createElement('style'));
+  style.textContent = readFileSync('entrypoints/twitter.content/repost-attribution.css', 'utf8') +
+    '\n* { margin: 0; padding: 0 }';
+  const post = document.querySelector<HTMLElement>('#repost > article')!;
+  post.style.cssText = 'display: grid; justify-items: start';
+  try {
+    manager.sync(document, home);
+    const row = post.firstElementChild!;
+    await vi.waitFor(() => expect(row.lastElementChild).toHaveAttribute('data-te-reposter-placement', 'row'));
+    expect(getComputedStyle(row.lastElementChild!).marginInline).toBe('auto 0');
+    expect(getComputedStyle(row).justifySelf).toBe('stretch');
+  } finally {
+    manager.destroy();
+    style.remove();
+  }
+});
+
 it('positions the collapsed label, icon and switch using the expanded row and remeasures on a width change', async () => {
   const repo = new LocalListRepostPreferenceRepository(new FakeExtensionLocalStorage());
   await repo.setHiddenRepostDisplayMode('social-context');
@@ -188,12 +211,13 @@ it('positions the collapsed label, icon and switch using the expanded row and re
       return range;
     });
     frame.querySelector('article')!.style.paddingBottom = '9px';
+    frame.style.borderBottom = '1px solid rgb(51, 51, 51)';
     manager.sync(document, home);
     const offset = (name: string) => host.style.getPropertyValue(`--te-row-${name}`);
     expect(host).toHaveAttribute('data-te-aligned');
     expect(['icon-left', 'icon-top', 'icon-width', 'icon-height', 'text-left', 'text-top',
       'text-right', 'switch-right', 'switch-top', 'height'].map(offset)).toEqual([
-      '16px', '10px', '16px', '16px', '40px', '10px', '98px', '20px', '8px', '37px',
+      '16px', '10px', '16px', '16px', '40px', '10px', '98px', '20px', '8px', '38px',
     ]);
     expect(frame.style.display).toBe('none');
     manager.sync(document, home);

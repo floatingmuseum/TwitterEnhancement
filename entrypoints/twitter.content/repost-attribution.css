@@ -4,8 +4,15 @@ article :has(> [data-te-reposter-placement="row"]) {
   flex-flow: row nowrap !important;
   align-items: center !important;
   align-self: stretch !important;
+  justify-self: stretch !important;
   inline-size: auto !important;
   min-inline-size: 0;
+}
+
+/* The collapsed label ends at this switch's measured position. Set its auto
+   margin in the document so X's margin reset cannot override a :host rule. */
+article [data-te-reposter-placement="row"] {
+  margin-inline: auto 0;
 }
 
 article :has(+ [data-te-reposter-placement="row"]),
