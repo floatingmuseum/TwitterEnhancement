@@ -77,12 +77,13 @@ const LEGACY_MEDIA_SELECTOR =
   '[data-testid="tweetPhoto"], [data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid="card.wrapper"], [data-testid="article-cover-image"], video';
 const SEMANTIC_MEDIA_SELECTOR =
   'a[data-engagement-action="media"], [data-press-control], a[class~="group/article-card"], a[target="_blank"]:has(> [style*="aspect-ratio"]), [style*="aspect-ratio"]:has(+ a[target="_blank"])';
-const POST_IMAGE_SELECTOR = 'img[src*="/card_img/"], img[src*="_video_thumb/"], img[src*="pbs.twimg.com/media/"]';
-const CAROUSEL_GROUP = '[class~="group/carousel"]';
+const MEDIA_IMAGE_SELECTOR = 'img[src*="pbs.twimg.com/media/"], img[src*="_video_thumb/"]';
+const POST_IMAGE_SELECTOR = `img[src*="/card_img/"], ${MEDIA_IMAGE_SELECTOR}`;
+const CAROUSEL_GROUP = ':is([class~="group/carousel"], [class~="group/slides"])';
 const CAROUSEL_LIST = `[data-testid="ScrollSnap-List"], ${CAROUSEL_GROUP} .snap-x`;
 const FULL_SIZE_MEDIA_CONTEXT = '[role="dialog"], [data-testid="twitterArticleReadView"], [data-article-part="cover"], [data-article-part="body"]';
 const CAROUSEL_SLIDE_MEDIA_SELECTOR =
-  '[data-testid="tweetPhoto"], [data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid="playButton"], video, a[data-engagement-action="media"], [data-press-control], img[src*="_video_thumb/"]';
+  `[data-testid="tweetPhoto"], [data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid="playButton"], video, a[data-engagement-action="media"], [data-press-control], ${MEDIA_IMAGE_SELECTOR}`;
 
 function isExternalMediaBoundary(
   boundary: Element,

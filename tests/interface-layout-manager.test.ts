@@ -625,6 +625,80 @@ describe('X interface layout manager', () => {
     }
   });
 
+  it('preserves independent preview sizes for native photo and quoted video strips in the expanded timeline', async () => {
+    document.body.innerHTML = `
+      <div style="display: grid">
+        <main style="width: 600px"><section><div id="urt:home:latest"><ul><li>
+          <div role="link" data-href="/Alice/status/1"><article>
+            <div id="photos" style="padding-bottom: calc(74.8457% - 2.994px)">
+              <div class="group/slides"><div class="snap-x">
+                ${[1, 2].map(index => `
+                  <div style="aspect-ratio: 0.8">
+                    <div inert><img src="https://pbs.twimg.com/media/photo${index}.jpg"></div>
+                    <a href="/Alice/status/1/photo/${index}">查看媒体</a>
+                  </div>
+                `).join('')}
+              </div></div>
+            </div>
+          </article></div>
+        </li></ul></div></section></main>
+        <aside></aside>
+      </div>
+    `;
+    const primary = requiredElement('main');
+    vi.spyOn(primary, 'getBoundingClientRect').mockImplementation(() =>
+      rectWithWidth(primary.style.width === '600px' ? 600 : 1350),
+    );
+    function measureStrip(selector: string, width: number, height: number, slideWidth: number) {
+      const spacer = requiredElement(selector);
+      vi.spyOn(spacer, 'getBoundingClientRect').mockImplementation(() => ({
+        ...rectWithWidth(width),
+        height: primary.style.width === '600px' ? height : height * 2.6,
+      }));
+      for (const slide of spacer.querySelectorAll('.snap-x > div')) {
+        vi.spyOn(slide, 'getBoundingClientRect').mockReturnValue(rectWithWidth(slideWidth));
+      }
+      return spacer;
+    }
+
+    const photos = measureStrip('#photos', 518, 385, 308);
+    const photoPadding = photos.style.paddingBottom;
+    const storage = new FakeExtensionLocalStorage();
+    storage.values.set(INTERFACE_LAYOUT_STORAGE_KEYS.rightSidebarVisible, false);
+    const repository = new LocalInterfaceLayoutPreferenceRepository(storage);
+    const manager = createXInterfaceLayoutManager(repository);
+    try {
+      await vi.waitFor(() => expect(photos.style.maxWidth).toBe('none'));
+      expect(photos).toHaveStyle({ paddingBottom: `calc(min(${photoPadding}, 385px))` });
+
+      requiredElement('article').insertAdjacentHTML('beforeend', `
+        <div role="link" data-href="/Bob/status/2"><article>
+          <div id="quoted-videos" style="padding-bottom: 66%">
+            <div class="group/slides"><div class="snap-x">
+              <div style="aspect-ratio: 0.5625"><div data-press-control><video></video></div></div>
+              <div style="aspect-ratio: 0.5625"><img src="https://pbs.twimg.com/ext_tw_video_thumb/2/poster.jpg"></div>
+            </div></div>
+          </div>
+        </article></div>
+      `);
+      const quote = measureStrip('#quoted-videos', 492, 325, 183);
+      manager.sync();
+      expect(quote).toHaveStyle({ maxWidth: 'none', paddingBottom: 'calc(min(66%, 325px))' });
+      expect(photos).toHaveStyle({ paddingBottom: `calc(min(${photoPadding}, 385px))` });
+      for (const slide of document.querySelectorAll<HTMLElement>('.snap-x > div')) {
+        expect(slide.style.maxWidth).toBe('');
+      }
+
+      await repository.setPreference('rightSidebarVisible', true);
+      expect(photos.style.paddingBottom).toBe(photoPadding);
+      expect(quote.style.paddingBottom).toBe('66%');
+      expect(photos.style.maxWidth).toBe('');
+      expect(quote.style.maxWidth).toBe('');
+    } finally {
+      manager.destroy();
+    }
+  });
+
   it.each(['video-and-photos', 'played-video-and-photo', 'multi-video'])(
     'expands mixed and multi-video carousels without constraining sibling slides: %s',
     async (variant) => {
