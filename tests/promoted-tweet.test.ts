@@ -189,6 +189,12 @@ describe('semantic timeline promotion cards', () => {
     <img alt="卡片图像"></div></a>`;
   const slides = '<div><a target="_blank" data-card-slide="true" href="https://attio.com/other"><img></a></div>';
   const collection = `<div role="group">${photo}${slides}${footer}</div>`;
+  const mangaUrl = 'https://tonghrenmanga.com/manga?twclid=sample';
+  const cardSlide = `<div class="snap-center"><a target="_blank" href="${mangaUrl}"><div style="aspect-ratio: 1 / 1">
+    <img src="https://pbs.twimg.com/media/page" alt="卡片图像"></div></a></div>`;
+  const carouselFooter = `<a target="_blank" href="${mangaUrl}"><div class="line-clamp-1">来自 tonghrenmanga.com 的广告</div></a>`;
+  const carousel = `<div><div class="group/slides"><div class="snap-x">${cardSlide}${cardSlide}</div>
+    <button>下一步</button></div>${carouselFooter}</div>`;
   const player = '<div style="aspect-ratio: 16 / 9"><div data-press-control><img alt="视频缩略图"></div></div>';
   const cta = `<a target="_blank" href="${destination}"><div><div>Ad from attio.com</div>
     <span data-slot="xds-button">Learn more</span></div></a>`;
@@ -211,12 +217,24 @@ describe('semantic timeline promotion cards', () => {
     expect(isPromotedTweetArticle(render(collection))).toBe(true);
   });
 
+  it('recognizes a tracked image carousel with a source footer and no separate cover', () => {
+    expect(isPromotedTweetArticle(render(carousel))).toBe(true);
+  });
+
   it.each([
     `<div role="group">${photo}${slides}${footer.replace('/product?', '/other?')}</div>`,
     `<div role="group">${photo}<div>Unrelated content</div>${footer}</div>`,
     `<div>${photo}${slides}${footer}</div>`,
     collection.replaceAll('?twclid=sample', ''),
     `<div data-slot="embedded-tweet-frame">${collection}</div>`,
+    carousel.replace(cardSlide, ''),
+    carousel.replace(cardSlide, cardSlide.replace('/manga?', '/other?')),
+    carousel.replaceAll('?twclid=sample', ''),
+    carousel.replace(carouselFooter, carouselFooter.replace('/manga?', '/other?')),
+    carousel.replaceAll('?twclid=sample', '').replace('来自 tonghrenmanga.com 的广告', '自 tonghrenmanga.com'),
+    carousel.replaceAll(cardSlide, '<div class="snap-center"><a href="/author/status/123/photo/1"><img></a></div>'),
+    `<div data-testid="tweetText">${carousel}</div>`,
+    `<div data-slot="embedded-tweet-frame">${carousel}</div>`,
   ])('keeps unrelated or embedded collection links visible', card => {
     expect(isPromotedTweetArticle(render(card))).toBe(false);
   });
@@ -231,7 +249,7 @@ describe('semantic timeline promotion cards', () => {
     expect(isPromotedTweetArticle(render(card))).toBe(false);
   });
 
-  it.each([photo + footer, collection])('does not classify a timestamped post sharing a tracked card as promoted', card => {
+  it.each([photo + footer, collection, carousel])('does not classify a timestamped post sharing a tracked card as promoted', card => {
     const time = '<span><a href="/attio/status/101">1小时</a></span>';
     expect(isPromotedTweetArticle(render(card, time))).toBe(false);
   });

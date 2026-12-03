@@ -55,6 +55,15 @@ function hasTrackedMediaCard(article: HTMLElement): boolean {
     if (!media || !belongsToArticle(footer, article) ||
         !/^https?:$/.test(footer.protocol) || !new URLSearchParams(footer.search).get('twclid')) continue;
 
+    // Coverless carousel ads repeat the footer's tracked destination on every image.
+    if (media.classList.contains('group/slides')) {
+      const slides = media.querySelectorAll('.snap-x > .snap-center');
+      if (slides.length >= 2 && Array.from(slides).every(slide => {
+        const link = slide.querySelector<HTMLAnchorElement>(':scope > a[target="_blank"]');
+        return link?.href === footer.href && link.querySelector('img') !== null;
+      })) return true;
+    }
+
     // A collection inserts a product carousel between its cover and footer.
     const cover = footer.parentElement?.matches('[role="group"]') &&
         media.querySelector('a[data-card-slide="true"][target="_blank"]')
