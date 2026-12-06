@@ -79,6 +79,26 @@ it('binds timestamp notes to the main, quoted and reposted authors', () => {
   ]);
 });
 
+it.each(['divider', 'social-context'] as const)('isolates the collapsed %s bottom edge from page border resets', async mode => {
+  const repo = new LocalListRepostPreferenceRepository(new FakeExtensionLocalStorage());
+  await repo.setHiddenRepostDisplayMode(mode);
+  const manager = createXRepostTimelineManager(() => null, repo);
+  const frame = document.querySelector<HTMLElement>('#repost')!;
+  try {
+    manager.sync(document, home);
+    await vi.waitFor(() => expect(frame.previousElementSibling?.shadowRoot).toBeTruthy());
+    const root = frame.previousElementSibling!.shadowRoot!;
+    const edge = root.querySelector('.te-repost-placeholder__bottom-edge');
+    expect(edge?.parentNode).toBe(root);
+    expect(edge).toHaveAttribute('aria-hidden', 'true');
+    root.querySelector('button')!.click();
+    expect(edge?.isConnected).toBe(false);
+    expect(frame).toBeVisible();
+  } finally {
+    manager.destroy();
+  }
+});
+
 it.each(['divider', 'social-context'] as const)('allows and revokes the reposter in %s mode', async mode => {
   const repo = new LocalListRepostPreferenceRepository(new FakeExtensionLocalStorage());
   await repo.setHiddenRepostDisplayMode(mode);

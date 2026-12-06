@@ -468,7 +468,10 @@ class TimelineArticleVisibilityController {
     labelElement.className = 'te-repost-placeholder__label';
     content.append(icon, labelElement);
     button.append(content);
-    shadowRoot.append(style, button);
+    const bottomEdge = document.createElement('span');
+    bottomEdge.className = 'te-repost-placeholder__bottom-edge';
+    bottomEdge.setAttribute('aria-hidden', 'true');
+    shadowRoot.append(style, button, bottomEdge);
 
     button.addEventListener('click', (event) => {
       event.preventDefault();

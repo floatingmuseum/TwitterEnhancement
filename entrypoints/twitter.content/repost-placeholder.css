@@ -16,13 +16,11 @@
   position: relative;
 }
 
-/* Replace the hidden post's bottom edge without changing the virtual row height. */
-:host([data-twitter-enhancement-repost-placeholder])::after {
-  content: '';
+/* Keep the edge inside the shadow root, outside the page's global border reset. */
+.te-repost-placeholder__bottom-edge {
   position: absolute;
   inset: auto 0 0;
-  height: 1px;
-  background-color: var(--x-border-divider, var(--te-placeholder-line));
+  border-bottom: 1px solid var(--x-border-divider, var(--te-placeholder-line));
   pointer-events: none;
 }
 
