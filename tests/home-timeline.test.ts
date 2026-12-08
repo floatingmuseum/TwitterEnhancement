@@ -760,6 +760,34 @@ it('widens the replacement timeline on navigation between bookmarks, likes, prof
   }
 });
 
+it.each(['aria-hidden', 'inert'])('keeps the feed wide while a photo menu makes the page %s', async (attribute) => {
+  const page = document.getElementById('page')!;
+  const feed = page.querySelector<HTMLElement>('main section ul')!.parentElement!;
+  feed.style.maxWidth = '600px';
+  const repository = new LocalInterfaceLayoutPreferenceRepository(new FakeExtensionLocalStorage());
+  const layout = createXInterfaceLayoutManager(repository);
+  try {
+    await repository.setPreference('rightSidebarVisible', false);
+    expect(feed.style.maxWidth).toBe('none');
+
+    page.setAttribute(attribute, attribute === 'aria-hidden' ? 'true' : '');
+    page.insertAdjacentHTML('afterend', '<div role="menu"><button role="menuitem">复制照片链接</button></div>');
+    layout.sync();
+    expect(feed.style.maxWidth).toBe('none');
+    expect(findXRepostTimelineTarget(document, home)).toBeNull();
+
+    document.querySelector('[role="menu"]')!.remove();
+    page.removeAttribute(attribute);
+    layout.sync();
+    expect(feed.style.maxWidth).toBe('none');
+    expect(findXRepostTimelineTarget(document, home)?.timeline).toBe(feed.firstElementChild);
+    await repository.setPreference('rightSidebarVisible', true);
+    expect(feed.style.maxWidth).toBe('600px');
+  } finally {
+    layout.destroy();
+  }
+});
+
 it('widens the active anonymous feed without resizing a quoted list, sidebar or hidden feed', async () => {
   const section = document.querySelector('main section')!;
   const wrapper = section.querySelector<HTMLElement>('ul')!.parentElement!;

@@ -212,7 +212,7 @@ function findMediaCarouselSpacer(target: HTMLElement): HTMLElement | null {
 function findTimelineContentTargets(primary: HTMLElement): HTMLElement[] {
   // Home, history, profiles and conversations share the same capped list wrapper.
   const targets = new Set<HTMLElement>();
-  for (const list of findSectionTimelineLists(primary)) {
+  for (const list of findSectionTimelineLists(primary, 'layout')) {
     if (list.parentElement) targets.add(list.parentElement);
   }
   for (const cell of primary.querySelectorAll<HTMLElement>(
