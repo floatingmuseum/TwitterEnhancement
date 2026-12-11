@@ -128,13 +128,13 @@ it.each([
   }
 });
 
-it('expires reservations on feed or width changes and only reuses them for the measured post at its own index', () => {
+it.each(['link', 'article'])('only reuses the measured %s frame height at the same index, feed and width', role => {
   const resize = observeLayout();
   const originalUrl = location.href;
   history.replaceState(null, '', '/home');
   document.body.innerHTML = '<main><section aria-labelledby="feed"><div id="urt:home:following:latest"><ul></ul></div></section></main>';
   const list = document.querySelector('ul')!;
-  const markup = '<li data-index="4"><div role="link" data-href="/Alice/status/4"><article></article></div></li>';
+  const markup = `<li data-index="4"><div role="${role}" data-href="/Alice/status/4"><article></article></div></li>`;
   list.innerHTML = markup;
   const heights = createTimelineRowHeights();
   try {

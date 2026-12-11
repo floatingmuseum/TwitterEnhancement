@@ -41,7 +41,7 @@ export function createTimelineRowHeights() {
       // The frame marker releases the reservation as soon as the new post has
       // been processed. Live rows can grow on playback, expansion or translation.
       const row = `[${FEED}] > li[data-index="${post.index}"]`;
-      const link = `[role="link"][data-href="${post.href}"]`;
+      const link = `${POST_FRAME_SELECTOR}[data-href="${post.href}"]`;
       const fresh = `${row}:not(:has([${READY}])):has(${link}:not(${POST_FRAME_SELECTOR} *))`;
       const recycled = `${row}:has(${link}[${READY}]:not([${READY}="${post.id}"]))`;
       const rule = `${fresh}, ${recycled} { box-sizing: border-box !important; height: ${size.blockSize}px !important; }`;

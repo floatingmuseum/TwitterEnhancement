@@ -99,6 +99,30 @@ it.each(['divider', 'social-context'] as const)('isolates the collapsed %s botto
   }
 });
 
+it.each(['divider', 'social-context'] as const)('replaces the bordered article frame with a single %s placeholder', async mode => {
+  const repo = new LocalListRepostPreferenceRepository(new FakeExtensionLocalStorage());
+  await repo.setHiddenRepostDisplayMode(mode);
+  const manager = createXRepostTimelineManager(() => null, repo);
+  const frame = document.querySelector<HTMLElement>('#repost')!;
+  frame.setAttribute('role', 'article');
+  frame.style.cssText = 'display:grid !important; padding:12px 16px; border-bottom:1px solid';
+  frame.insertAdjacentHTML('afterbegin', '<a aria-hidden="true" tabindex="-1" href="/Carol/status/303"></a>');
+  try {
+    manager.sync(document, home);
+    await vi.waitFor(() => expect(frame.previousElementSibling?.shadowRoot).toBeTruthy());
+    expect(frame).not.toBeVisible();
+    const root = frame.previousElementSibling!.shadowRoot!;
+    expect(root.querySelectorAll('.te-repost-placeholder__bottom-edge')).toHaveLength(1);
+    root.querySelector('button')!.click();
+    expect(frame.style.display).toBe('grid');
+    expect(frame.style.getPropertyPriority('display')).toBe('important');
+    expect(frame.style.borderBottomWidth).toBe('1px');
+    expect(frame.previousElementSibling).toBeNull();
+  } finally {
+    manager.destroy();
+  }
+});
+
 it.each(['divider', 'social-context'] as const)('allows and revokes the reposter in %s mode', async mode => {
   const repo = new LocalListRepostPreferenceRepository(new FakeExtensionLocalStorage());
   await repo.setHiddenRepostDisplayMode(mode);

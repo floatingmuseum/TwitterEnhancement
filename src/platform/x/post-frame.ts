@@ -1,7 +1,6 @@
-// X's semantic timeline wraps each post (including embedded quotes) in
-// a link frame. Repost attribution and the original can be nested articles
-// inside the same frame.
-export const POST_FRAME_SELECTOR = '[role="link"][data-href*="/status/"]';
+// X uses article or link roles on permalink frames. The repost attribution
+// and original post can be separate articles inside the same bordered frame.
+export const POST_FRAME_SELECTOR = ':is([role="article"], [role="link"])[data-href*="/status/"]';
 
 export function frameIdentity(frame: Element | null) {
   const match = /^\/([a-z0-9_]{1,15})\/status\/(\d+)\/?$/i.exec(frame?.getAttribute('data-href') ?? '');
