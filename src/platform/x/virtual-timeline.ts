@@ -1,6 +1,7 @@
 import { POST_FRAME_SELECTOR } from './post-frame';
 
-export const TIMELINE_WRAPPER = ':is([id^="urt:"], [class*="--x-timeline-max-width"])';
+const TIMELINE_WIDTH_WRAPPER = '[class*="--x-timeline-max-width"]';
+export const TIMELINE_WRAPPER = `:is([id^="urt:"], ${TIMELINE_WIDTH_WRAPPER})`;
 const NON_FEED_ANCESTOR = 'article, li, aside, nav, dialog, [role="dialog"], [hidden]';
 const INACTIVE_ANCESTOR = '[inert], [aria-hidden="true"]';
 const OUTSIDE_FEED = `${NON_FEED_ANCESTOR}, ${INACTIVE_ANCESTOR}`;
@@ -33,6 +34,12 @@ export function findConversationTimeline(root: ParentNode): HTMLElement | null {
   return Array.from(cells).find(cell => !cell.closest(OUTSIDE_FEED))?.parentElement ?? null;
 }
 
+// X can insert a positioning container between the width cap and the virtual list.
+export function findTimelineWidthWrapper(list: Element): HTMLElement | null {
+  const wrapper = list.parentElement?.closest<HTMLElement>(TIMELINE_WIDTH_WRAPPER);
+  return wrapper && list.closest('section')?.contains(wrapper) ? wrapper : null;
+}
+
 export function findSectionTimelineLists(root: ParentNode, purpose: 'interaction' | 'layout' = 'interaction'): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>('section ul')).filter(list => {
     if (list.closest(NON_FEED_ANCESTOR)) return false;
@@ -41,7 +48,7 @@ export function findSectionTimelineLists(root: ParentNode, purpose: 'interaction
     const inactive = list.closest(INACTIVE_ANCESTOR);
     if (inactive && (purpose === 'interaction' || !inactive.contains(root))) return false;
     // Both wrapper variants identify an empty list while X recycles its rows.
-    if (list.parentElement?.matches(TIMELINE_WRAPPER)) return true;
+    if (list.parentElement?.matches('[id^="urt:"]') || findTimelineWidthWrapper(list)) return true;
     return list.closest('section[aria-labelledby]') !== null &&
       list.querySelector(`:scope > li[data-index] > ${POST_FRAME_SELECTOR} > article`) !== null;
   });

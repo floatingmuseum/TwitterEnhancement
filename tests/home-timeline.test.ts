@@ -856,6 +856,37 @@ it.each(['aria-hidden', 'inert'])('keeps the feed wide while a photo menu makes 
   }
 });
 
+it('widens the capped home feed outside the virtual list positioner while rows are recycled', async () => {
+  const section = document.querySelector('main section')!;
+  section.innerHTML = `<div class="w-full mx-auto max-w-[var(--x-timeline-max-width,600px)]" style="max-width:600px!important">
+    <div style="overflow-anchor:none;position:relative"><ul>
+      <li data-index="0"><div role="article" data-href="/Alice/status/101"><article>Post</article></div></li>
+    </ul></div></div>`;
+  const list = section.querySelector('ul')!;
+  const positioner = list.parentElement!;
+  const wrapper = positioner.parentElement!;
+  const repository = new LocalInterfaceLayoutPreferenceRepository(new FakeExtensionLocalStorage());
+  const layout = createXInterfaceLayoutManager(repository);
+  try {
+    await repository.setPreference('rightSidebarVisible', false);
+    expect(wrapper.style.maxWidth).toBe('none');
+    expect(wrapper.style.width).toBe('100%');
+    expect(positioner.style.width).toBe('');
+    expect(positioner.style.position).toBe('relative');
+
+    list.replaceChildren();
+    layout.sync();
+    expect(wrapper.style.maxWidth).toBe('none');
+    expect(findXRepostTimelineTarget(document, home)?.timeline).toBe(list);
+    await repository.setPreference('rightSidebarVisible', true);
+    expect(wrapper.style.maxWidth).toBe('600px');
+    expect(wrapper.style.getPropertyPriority('max-width')).toBe('important');
+    expect(wrapper.style.width).toBe('');
+  } finally {
+    layout.destroy();
+  }
+});
+
 it('widens the active anonymous feed without resizing a quoted list, sidebar or hidden feed', async () => {
   const section = document.querySelector('main section')!;
   const wrapper = section.querySelector<HTMLElement>('ul')!.parentElement!;
@@ -863,6 +894,8 @@ it('widens the active anonymous feed without resizing a quoted list, sidebar or 
   wrapper.style.setProperty('max-width', '600px', 'important');
   const decoy = '<section aria-labelledby="other"><div class="max-w-[var(--x-timeline-max-width,600px)]"><ul></ul></div></section>';
   section.insertAdjacentHTML('beforebegin', `<aside>${decoy}</aside><div aria-hidden="true">${decoy}</div>`);
+  section.insertAdjacentHTML('beforebegin', `<div class="max-w-[var(--x-timeline-max-width,600px)]">
+    <section aria-labelledby="other"><div><ul></ul></div></section></div>`);
   section.querySelector('article')!.insertAdjacentHTML('beforeend', decoy);
   expect(findXRepostTimelineTarget(document, home)?.timeline).toBe(wrapper.firstElementChild);
   const repository = new LocalInterfaceLayoutPreferenceRepository(new FakeExtensionLocalStorage());

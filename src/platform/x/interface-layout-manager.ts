@@ -5,7 +5,7 @@ import type {
 } from '../../features/interface-modules/interface-layout-preference';
 import { DEFAULT_INTERFACE_LAYOUT_PREFERENCE } from '../../features/interface-modules/interface-layout-preference';
 import { POST_FRAME_SELECTOR } from './post-frame';
-import { findSectionTimelineLists, TIMELINE_WRAPPER } from './virtual-timeline';
+import { findSectionTimelineLists, findTimelineWidthWrapper, TIMELINE_WRAPPER } from './virtual-timeline';
 import './interface-layout.css';
 
 interface InlineStyleValue {
@@ -213,7 +213,8 @@ function findTimelineContentTargets(primary: HTMLElement): HTMLElement[] {
   // Home, history, profiles and conversations share the same capped list wrapper.
   const targets = new Set<HTMLElement>();
   for (const list of findSectionTimelineLists(primary, 'layout')) {
-    if (list.parentElement) targets.add(list.parentElement);
+    const content = findTimelineWidthWrapper(list) ?? list.parentElement;
+    if (content) targets.add(content);
   }
   for (const cell of primary.querySelectorAll<HTMLElement>(
     '[data-testid="cellInnerDiv"]',
