@@ -462,15 +462,59 @@ it('identifies each right sidebar card without selecting its enclosing aside or 
 
 // The ad footer is a separate link. An article preview links to a status and
 // its cover uses the same image CDN as an ordinary photo.
+const semanticVideoAd = `
+  <div id="video-ad"><div style="aspect-ratio: 1 / 1"><button><img src="https://pbs.twimg.com/amplify_video_thumb/40/img/poster"></button></div>
+    <a target="_blank" href="https://example.com/game"><span data-slot="xds-button">了解更多</span></a></div>`;
 const semanticCards = `
   <p id="post-text">Post text</p>
-  <div id="video-ad"><div style="aspect-ratio: 1 / 1"><button><img src="https://pbs.twimg.com/amplify_video_thumb/40/img/poster"></button></div>
-    <a target="_blank" href="https://example.com/game"><span data-slot="xds-button">了解更多</span></a></div>
+  ${semanticVideoAd}
   <div id="image-ad"><a target="_blank" href="https://example.com/server"><div style="aspect-ratio: 1 / 1"><img src="https://pbs.twimg.com/media/server"></div></a>
     <a target="_blank" href="https://example.com/server">来自 example.com 的广告</a></div>
   <div data-slot="embedded-tweet-frame" role="link" data-href="/Bob/status/202"><article><header>Bob</header>
     <div><a id="article-card" class="group/article-card" href="/Bob/status/202"><div><img src="https://pbs.twimg.com/media/cover"></div><h2>文章标题</h2></a></div>
   </article></div>`;
+
+const storeUrl = 'https://store.steampowered.com/app/123/?twclid=sample';
+const storeSlide = `<div class="snap-center" data-card-slide="true">
+  <a target="_blank" href="${storeUrl}"><div style="aspect-ratio: 1.7785 / 1"><img alt="卡片图像"></div></a></div>`;
+const semanticCarouselAd = `<div data-press-control>
+  <div data-press-control><div class="group/slides"><div><div class="snap-x snap-mandatory">
+    ${storeSlide.repeat(4)}
+  </div></div><div><button data-slot="xds-button">下一步</button></div></div></div>
+  <a target="_blank" href="${storeUrl}"><div class="line-clamp-1">来自 steampowered.com 的广告</div></a>
+</div>`;
+
+it.each([
+  { author: 'Apple', card: semanticVideoAd },
+  { author: 'rogueducknet', card: semanticCarouselAd },
+])('hides the $author ad as its card loads and restores the frame when ad filtering is off', async ({ author, card }) => {
+  const repository = new LocalListRepostPreferenceRepository(new FakeExtensionLocalStorage());
+  const manager = createXRepostTimelineManager(() => null, repository);
+  const row = document.createElement('li');
+  row.dataset.index = '2';
+  row.innerHTML = `<div role="article" data-href="/${author}/status/404" style="display:grid!important">
+    <article><div><div><div data-anchor-to-hovered-child><a href="/${author}">@${author}</a></div></div>
+      <div><button data-slot="xds-menu-trigger">更多</button></div></div></article></div>`;
+  document.querySelector('main ul')!.append(row);
+  const frame = row.firstElementChild as HTMLElement;
+  try {
+    manager.sync(document, home);
+    expect(frame.style.display).toBe('grid');
+    frame.querySelector('article')!.insertAdjacentHTML('beforeend', card);
+    manager.sync(document, home);
+    expect(frame).toHaveAttribute('data-te-fully-hidden');
+    expect(frame.style.display).toBe('none');
+    expect(row.querySelector('[data-twitter-enhancement-repost-placeholder]')).toBeNull();
+    await repository.setHideAds(false);
+    expect(frame.style.display).toBe('grid');
+    expect(frame.style.getPropertyPriority('display')).toBe('important');
+    await repository.setHideAds(true);
+    expect(frame.style.display).toBe('none');
+  } finally {
+    manager.destroy();
+  }
+  expect(frame.style.display).toBe('grid');
+});
 
 const semanticCarousel = `
   <div id="carousel-spacer" style="height: 0; padding-bottom: calc(74.8503% - 2.994px)">

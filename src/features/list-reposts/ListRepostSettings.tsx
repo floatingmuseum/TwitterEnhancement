@@ -229,7 +229,7 @@ function AdFilterSettings({ repository }: ListRepostSettingsProps) {
       <div className="module-settings__intro">
         <p className="section-kicker">广告过滤</p>
         <h2 id="ad-settings-heading">时间线广告</h2>
-        <p>直接隐藏带“广告”或“推广”标记的推文，不保留灰线或展开入口。</p>
+        <p>直接隐藏带“广告”或“推广”标记的推文和部分未标注的视频广告，不保留灰线或展开入口。</p>
         <span className="session-note">默认开启，与“显示转贴”开关和转贴呈现方式无关。</span>
       </div>
 

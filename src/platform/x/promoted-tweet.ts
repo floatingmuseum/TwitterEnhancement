@@ -17,6 +17,7 @@ const EXCLUDED_SELECTOR = [
   '[data-testid="HoverCard"]',
 ].join(', ');
 const AD_LABEL_PATTERN = /^(?:广告|廣告|已推广|已推廣|Ad|Promoted)$/iu;
+const VIDEO_SELECTOR = 'video, [data-press-control], img[src*="_video_thumb/"], img[srcset*="_video_thumb/"]';
 
 function belongsToArticle(element: Element, article: HTMLElement): boolean {
   if (element.closest('article') !== article) {
@@ -47,17 +48,35 @@ function isLabelCandidate(element: HTMLElement, article: HTMLElement): boolean {
   );
 }
 
-function hasTrackedMediaCard(article: HTMLElement): boolean {
-  // X attaches the click ID to the card's own footer, including a video CTA.
-  // A pasted tracking link or a quote belongs to a different surface.
-  for (const footer of article.querySelectorAll<HTMLAnchorElement>('a[target="_blank"][href*="twclid="]')) {
-    const media = footer.previousElementSibling;
-    if (!media || !belongsToArticle(footer, article) ||
-        !/^https?:$/.test(footer.protocol) || !new URLSearchParams(footer.search).get('twclid')) continue;
+function isVideoCallToAction(footer: HTMLAnchorElement, article: HTMLElement): boolean {
+  if (footer.origin === footer.ownerDocument.location?.origin ||
+      /^(?:www\.)?(?:x|twitter)\.com$/i.test(footer.hostname)) return false;
 
-    // Coverless carousel ads repeat the footer's tracked destination on every image.
-    if (media.classList.contains('group/slides')) {
-      const slides = media.querySelectorAll('.snap-x > .snap-center');
+  const button = footer.querySelector('[data-slot="xds-button"]');
+  if (button) return belongsToArticle(button, article);
+
+  // Some cards make the entire footer a link with a label and a chevron.
+  return /^(?:[了瞭]解更多|Learn\s+more)$/iu.test(footer.textContent.trim());
+}
+
+function hasPromotedMediaCard(article: HTMLElement): boolean {
+  for (const footer of article.querySelectorAll<HTMLAnchorElement>('a[target="_blank"][href]')) {
+    const media = footer.previousElementSibling;
+    if (!media || !/^https?:$/.test(footer.protocol) || !belongsToArticle(footer, article)) continue;
+
+    // A native video can have a separate action instead of a tracked source link.
+    const tracked = !!new URLSearchParams(footer.search).get('twclid');
+    if (media.matches('[style*="aspect-ratio"]') && media.querySelector(VIDEO_SELECTOR)) {
+      if (tracked || (belongsToArticle(media, article) && isVideoCallToAction(footer, article))) return true;
+    }
+    if (!tracked) continue;
+
+    // X may wrap just the slide group in a press control before the source link.
+    const carousel = media.classList.contains('group/slides')
+      ? media
+      : media.querySelector(':scope[data-press-control] > [class~="group/slides"]:only-child');
+    if (carousel && belongsToArticle(carousel, article)) {
+      const slides = carousel.querySelectorAll('.snap-x > .snap-center');
       if (slides.length >= 2 && Array.from(slides).every(slide => {
         const link = slide.querySelector<HTMLAnchorElement>(':scope > a[target="_blank"]');
         return link?.href === footer.href && link.querySelector('img') !== null;
@@ -70,9 +89,6 @@ function hasTrackedMediaCard(article: HTMLElement): boolean {
       ? media.previousElementSibling : media;
     if (cover instanceof HTMLAnchorElement && cover.target === '_blank' &&
         cover.href === footer.href && cover.querySelector(':scope > [style*="aspect-ratio"]')) return true;
-
-    if (media.matches('[style*="aspect-ratio"]') &&
-        media.querySelector('video, [data-press-control], img[src*="_video_thumb/"]')) return true;
   }
   return false;
 }
@@ -152,8 +168,8 @@ export function isPromotedTweetArticle(article: HTMLElement): boolean {
       Array.from(identity.querySelectorAll<HTMLAnchorElement>('a[href]'))
         .some(link => link.pathname === disclosure.pathname && link.origin === disclosure.origin)
     ) return true;
-    if (!identity.nextElementSibling?.querySelector('a[href*="/status/"]')) {
-      if (hasTrackedMediaCard(article)) return true;
+    if (!row.querySelector('a[href*="/status/"], time')) {
+      if (hasPromotedMediaCard(article)) return true;
       continue;
     }
     if (hasPromotedBannerBefore(header, article)) return true;

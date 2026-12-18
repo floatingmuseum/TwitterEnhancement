@@ -193,11 +193,14 @@ describe('semantic timeline promotion cards', () => {
   const cardSlide = `<div class="snap-center"><a target="_blank" href="${mangaUrl}"><div style="aspect-ratio: 1 / 1">
     <img src="https://pbs.twimg.com/media/page" alt="卡片图像"></div></a></div>`;
   const carouselFooter = `<a target="_blank" href="${mangaUrl}"><div class="line-clamp-1">来自 tonghrenmanga.com 的广告</div></a>`;
-  const carousel = `<div><div class="group/slides"><div class="snap-x">${cardSlide}${cardSlide}</div>
-    <button>下一步</button></div>${carouselFooter}</div>`;
+  const carouselSlides = `<div class="group/slides"><div class="snap-x">${cardSlide}${cardSlide}</div>
+    <button>下一步</button></div>`;
+  const carousel = `<div>${carouselSlides}${carouselFooter}</div>`;
+  const wrappedCarousel = `<div><div data-press-control>${carouselSlides}</div>${carouselFooter}</div>`;
   const player = '<div style="aspect-ratio: 16 / 9"><div data-press-control><img alt="视频缩略图"></div></div>';
   const cta = `<a target="_blank" href="${destination}"><div><div>Ad from attio.com</div>
     <span data-slot="xds-button">Learn more</span></div></a>`;
+  const videoAction = '<a target="_blank" href="https://example.com/product"><span data-slot="xds-button">了解更多</span></a>';
 
   function render(attachment: string, timestamp = '') {
     document.body.innerHTML = `<article><div><div><div data-anchor-to-hovered-child>
@@ -213,12 +216,66 @@ describe('semantic timeline promotion cards', () => {
     },
   );
 
+  it.each([
+    player + videoAction,
+    player + videoAction.replace('了解更多', 'Shop now'),
+    '<div style="aspect-ratio: 1"><video></video></div>' + videoAction,
+    '<div style="aspect-ratio: 1"><img srcset="https://pbs.twimg.com/ext_tw_video_thumb/1/img/cover 2x"></div>' + videoAction,
+    ...['了解更多', '瞭解更多', 'Learn more'].map(label =>
+      `${player}<a target="_blank" href="https://example.com/product"><div>${label}</div><svg></svg></a>`),
+  ])('recognizes a native video promotion without a disclosure or click ID', card => {
+    expect(isPromotedTweetArticle(render(card))).toBe(true);
+  });
+
+  it.each([
+    player,
+    videoAction,
+    player + '<a target="_blank" href="https://example.com/product">普通视频来源</a>',
+    player + videoAction.replace('https://example.com/product', '/attio/status/101'),
+    player + videoAction.replace('https://example.com/product', 'https://x.com/attio/status/101'),
+    player + videoAction.replace('https://example.com/product', 'mailto:test@example.com'),
+    player + videoAction.replace('<span', '<span aria-hidden="true"'),
+    player.replace('<div style', '<div hidden style') + videoAction,
+    player + '<div>其他内容</div>' + videoAction,
+    photo.replace('?twclid=sample', '') + videoAction,
+    `<div data-testid="tweetText">${player}${videoAction}</div>`,
+    `<div data-slot="embedded-tweet-frame">${player}${videoAction}</div>`,
+    `<article>${player}${videoAction}</article>`,
+    `<div hidden>${player}${videoAction}</div>`,
+  ])('ignores incomplete, unrelated or embedded video promotions', card => {
+    expect(isPromotedTweetArticle(render(card))).toBe(false);
+  });
+
+  it.each([
+    '<span><a href="/attio/status/101">1小时</a></span>',
+    '<a href="/attio/status/101">1小时</a>',
+    '<time>1小时</time>',
+  ])('keeps a timestamped video with the same action visible', time => {
+    expect(isPromotedTweetArticle(render(player + videoAction, time))).toBe(false);
+  });
+
   it('recognizes a tracked collection ad with product slides between the cover and footer', () => {
     expect(isPromotedTweetArticle(render(collection))).toBe(true);
   });
 
   it('recognizes a tracked image carousel with a source footer and no separate cover', () => {
     expect(isPromotedTweetArticle(render(carousel))).toBe(true);
+  });
+
+  it('recognizes a tracked image carousel inside a dedicated press control before the footer', () => {
+    expect(isPromotedTweetArticle(render(wrappedCarousel))).toBe(true);
+  });
+
+  it.each([
+    wrappedCarousel.replace('data-press-control', ''),
+    wrappedCarousel.replace('data-press-control', 'data-press-control hidden'),
+    wrappedCarousel.replace('data-press-control', 'data-press-control data-slot="embedded-tweet-frame"'),
+    wrappedCarousel.replace(carouselSlides, `<div>${carouselSlides}</div>`),
+    wrappedCarousel.replace(carouselSlides, carouselSlides + '<div>其他内容</div>'),
+    wrappedCarousel.replaceAll('?twclid=sample', ''),
+    wrappedCarousel.replace(cardSlide, cardSlide.replace('/manga?', '/other?')),
+  ])('ignores ambiguous, hidden or unrelated wrapped carousels', card => {
+    expect(isPromotedTweetArticle(render(card))).toBe(false);
   });
 
   it.each([
@@ -249,7 +306,7 @@ describe('semantic timeline promotion cards', () => {
     expect(isPromotedTweetArticle(render(card))).toBe(false);
   });
 
-  it.each([photo + footer, collection, carousel])('does not classify a timestamped post sharing a tracked card as promoted', card => {
+  it.each([photo + footer, collection, carousel, wrappedCarousel])('does not classify a timestamped post sharing a tracked card as promoted', card => {
     const time = '<span><a href="/attio/status/101">1小时</a></span>';
     expect(isPromotedTweetArticle(render(card, time))).toBe(false);
   });
